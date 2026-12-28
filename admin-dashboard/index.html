@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ENSN Poultry Market — Admin Dashboard</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: #f4f7f5; color: #0f172a; }
+    header { background: #14532d; color: #fff; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 2px 0 0; font-size: 12px; color: #bbf7d0; }
+    .container { max-width: 1120px; margin: 20px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(15,23,42,.06); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .kpi { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px; }
+    .kpi .label { font-size: 12px; color: #475569; font-weight: 600; }
+    .kpi .val { font-size: 24px; font-weight: 800; color: #14532d; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; }
+    input, select, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 13px; }
+    button { background: #15803d; color: #fff; border: none; font-weight: 700; cursor: pointer; }
+    button:hover { background: #166534; }
+    button.sec { background: #475569; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ede9fe; color: #6d28d9; }
+    .badge.verified, .badge.success { background: #dcfce7; color: #15803d; }
+    .badge.pending, .badge.skipped { background: #fef3c7; color: #b45309; }
+    .badge.failed, .badge.conflicting { background: #ffe4e6; color: #be123c; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ENSN Poultry Market — Admin Operations</h1>
+      <p>Verify trader submissions, monitor scrapers, trigger syncs & post emergency updates</p>
+    </div>
+    <div class="row">
+      <input id="apiBase" value="http://localhost:8000" style="width:220px" />
+      <button onclick="loadAll()">Refresh</button>
+      <button class="sec" onclick="triggerSync()">Run Sync Now</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <div class="grid">
+        <div class="kpi"><div class="label">Chittoor Paper / Billing</div><div class="val" id="kpiCtr">—</div></div>
+        <div class="kpi"><div class="label">Pending Submissions</div><div class="val" id="kpiSub">—</div></div>
+        <div class="kpi"><div class="label">Data Sources</div><div class="val" id="kpiSrc">—</div></div>
+        <div class="kpi"><div class="label">Scraper Logs</div><div class="val" id="kpiLogs">—</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Emergency Manual Rate Update</h3>
+      <div class="row">
+        <input id="mMarket" placeholder="market slug" value="chittoor" />
+        <input id="mProduct" placeholder="product slug" value="broiler-billing" />
+        <input id="mRate" type="number" step="0.01" placeholder="Rate" value="112" style="width:100px" />
+        <input id="mUnit" value="INR/kg" style="width:100px" />
+        <input id="mReason" placeholder="Reason / Source" value="Verified market phone check" style="width:240px" />
+        <button onclick="postManualRate()">Publish Verified Rate</button>
+      </div>
+      <div id="manualMsg" style="margin-top:8px;font-size:12px;color:#15803d;font-weight:600"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Trader / WhatsApp Rate Submissions Queue</h3>
+      <table>
+        <thead><tr><th>ID</th><th>Market</th><th>Product</th><th>Rate</th><th>Channel</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="subBody"><tr><td colspan="7">Click Refresh to load from backend API.</td></tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Registered Data Sources & Scraper Logs</h3>
+      <table>
+        <thead><tr><th>Job</th><th>Status</th><th>Fetched</th><th>Saved</th><th>Error</th><th>Started</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const base = () => document.getElementById('apiBase').value.replace(/\/$/, '');
+
+    async function loadAll() {
+      try {
+        const [sum, subs, srcs, logs] = await Promise.all([
+          fetch(`${base()}/api/rates/summary/chittoor`).then(r => r.json()),
+          fetch(`${base()}/api/admin/submissions`).then(r => r.json()),
+          fetch(`${base()}/api/admin/sources`).then(r => r.json()),
+          fetch(`${base()}/api/admin/logs`).then(r => r.json()),
+        ]);
+        document.getElementById('kpiCtr').textContent = `₹${sum.paper_rate} / ₹${sum.billing_rate}`;
+        document.getElementById('kpiSub').textContent = subs.count;
+        document.getElementById('kpiSrc').textContent = srcs.count;
+        document.getElementById('kpiLogs').textContent = logs.count;
+
+        const subBody = document.getElementById('subBody');
+        subBody.innerHTML = subs.submissions.length ? subs.submissions.map(s => `
+          <tr>
+            <td>#${s.id}</td>
+            <td>${s.market_slug}</td>
+            <td>${s.product_slug}</td>
+            <td><b>₹${s.rate_value}</b> ${s.unit}</td>
+            <td>${s.source_channel}</td>
+            <td><span class="badge ${s.status}">${s.status}</span></td>
+            <td>
+              <button onclick="verifySub(${s.id}, 'verified')">Verify</button>
+              <button class="sec" onclick="verifySub(${s.id}, 'rejected')">Reject</button>
+            </td>
+          </tr>
+        `).join('') : '<tr><td colspan="7">No pending submissions.</td></tr>';
+
+        document.getElementById('logBody').innerHTML = logs.logs.map(l => `
+          <tr>
+            <td>${l.job_name}</td>
+            <td><span class="badge ${l.status}">${l.status}</span></td>
+            <td>${l.records_fetched}</td>
+            <td>${l.records_saved}</td>
+            <td>${l.error_message || '—'}</td>
+            <td>${l.started_at.slice(0, 19).replace('T', ' ')}</td>
+          </tr>
+        `).join('');
+      } catch (e) {
+        alert('Could not reach backend API at ' + base() + '. Start uvicorn main:app first.');
+      }
+    }
+
+    async function verifySub(id, status) {
+      await fetch(`${base()}/api/admin/submissions/${id}/verify`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ status, reason: 'Admin dashboard review' }),
+      });
+      loadAll();
+    }
+
+    async function postManualRate() {
+      const payload = {
+        market_slug: document.getElementById('mMarket').value,
+        product_slug: document.getElementById('mProduct').value,
+        rate_value: Number(document.getElementById('mRate').value),
+        unit: document.getElementById('mUnit').value,
+        reason: document.getElementById('mReason').value,
+      };
+      const res = await fetch(`${base()}/api/admin/manual-rate`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+      document.getElementById('manualMsg').textContent = `Published ID #${res.id} (${res.verification_status})`;
+      loadAll();
+    }
+
+    async function triggerSync() {
+      const res = await fetch(`${base()}/api/admin/sync`, { method: 'POST' }).then(r => r.json());
+      alert('Sync triggered! Alerts evaluated: ' + (res.alerts_triggered ?? 0));
+      loadAll();
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>
