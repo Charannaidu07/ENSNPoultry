@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 
 import { RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
@@ -84,11 +84,14 @@ export default function ProfileScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.title, { color: colors.text }]}>ENSN Poultry Market v3.0</Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>
-          Fully autonomous Indian poultry market intelligence. No login, no admin panel, zero fabricated rates.
-        </Text>
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+        <Image source={require('../assets/logo.png')} style={{ width: 64, height: 64, borderRadius: 12 }} resizeMode="contain" />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.title, { color: colors.text }]}>ENSN Poultry Market v4.0</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>
+            Fully autonomous live poultry market rates, state-wise analytics & farm tools. Zero fabricated data.
+          </Text>
+        </View>
       </View>
     </ScrollView>
   );

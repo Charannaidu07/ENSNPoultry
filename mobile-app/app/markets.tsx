@@ -20,20 +20,35 @@ export default function MarketsScreen() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [search, setSearch] = useState('');
 
+  const STATE_ORDER: Record<string, number> = {
+    'Andhra Pradesh': 1,
+    'Tamil Nadu': 2,
+    Karnataka: 3,
+    Telangana: 4,
+  };
+
   const filtered = useMemo(() => {
-    return liveMarkets.filter((m) => {
-      if (liveOnly && !m.has_live_rates) return false;
-      if (priorityFilter > 0 && m.priority !== priorityFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          m.name.toLowerCase().includes(q) ||
-          m.state.toLowerCase().includes(q) ||
-          (m.district || '').toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    return liveMarkets
+      .filter((m) => {
+        if (liveOnly && !m.has_live_rates) return false;
+        if (priorityFilter > 0 && m.priority !== priorityFilter) return false;
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          return (
+            m.name.toLowerCase().includes(q) ||
+            m.state.toLowerCase().includes(q) ||
+            (m.district || '').toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const sa = STATE_ORDER[a.state] ?? 99;
+        const sb = STATE_ORDER[b.state] ?? 99;
+        if (sa !== sb) return sa - sb;
+        if (a.has_live_rates !== b.has_live_rates) return a.has_live_rates ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
   }, [liveMarkets, priorityFilter, liveOnly, search]);
 
   return (

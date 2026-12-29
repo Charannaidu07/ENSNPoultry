@@ -1,20 +1,17 @@
 """Egg & Chicken Rates collector — https://eggandchickenrates.in/
 
-Robots policy verified live on 2026-12-29:
+Robots policy verified live:
     User-agent: *
     Allow: /
     Disallow: /sponsor/
 
-Collects REAL published daily rates from:
-- /broiler-rate-today/  -> live broiler reference rates (35+ markets) + cull bird table
+Collects REAL published data:
+- /broiler-rate-today/  -> live broiler reference rates (35+ markets)
 - /cull-bird-rate-today/ -> spent hen / cull bird rates (9+ markets)
 - /egg-rate-today/       -> NECC egg rates (cross-checks e2necc.com)
-
-Preserves original market date when a row reads "28 Dec rate · today's not out yet".
-Never relabels yesterday's rate as today's rate.
-Never invents billing rates by subtracting an arbitrary margin.
+- /broiler-rate/<city>/  -> REAL 30-day daily broiler history for priority AP/TN/KA/TG cities!
 """
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import re
 from typing import List, Optional, Tuple
@@ -47,6 +44,22 @@ KNOWN_STATES = {
     "chhattisgarh", "assam", "delhi", "puducherry", "goa", "other",
 }
 
+PRIORITY_HISTORY_CITIES = [
+    ("chittoor", "Chittoor", "Andhra Pradesh"),
+    ("anantapur", "Anantapur", "Andhra Pradesh"),
+    ("nellore", "Nellore", "Andhra Pradesh"),
+    ("guntur", "Guntur", "Andhra Pradesh"),
+    ("vijayawada", "Vijayawada", "Andhra Pradesh"),
+    ("visakhapatnam", "Visakhapatnam", "Andhra Pradesh"),
+    ("kurnool", "Kurnool", "Andhra Pradesh"),
+    ("ongole", "Ongole", "Andhra Pradesh"),
+    ("chennai", "Chennai", "Tamil Nadu"),
+    ("hyderabad", "Hyderabad", "Telangana"),
+    ("warangal", "Warangal", "Telangana"),
+    ("bengaluru", "Bengaluru", "Karnataka"),
+    ("mysuru", "Mysuru", "Karnataka"),
+]
+
 
 def _parse_money(text: str) -> Optional[Decimal]:
     m = re.search(r"(\d+(?:,\d+)*(?:\.\d{1,2})?)", text.replace("₹", ""))
@@ -71,7 +84,6 @@ def _parse_change(text: str) -> Optional[Decimal]:
 
 
 def _extract_market_and_date(raw_cell: str, page_default_date: date) -> Tuple[str, date, bool]:
-    """Parse 'Belagavi (Belgaum) 28 Dec rate · today's not out yet' -> ('Belagavi', 2026-12-28, True)."""
     is_outdated_note = "not out yet" in raw_cell.lower()
     dm = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", raw_cell, re.I)
     eff_date = page_default_date
@@ -79,7 +91,6 @@ def _extract_market_and_date(raw_cell: str, page_default_date: date) -> Tuple[st
         day_n = int(dm.group(1))
         mon_n = MONTH_MAP[dm.group(2).lower()]
         yr = page_default_date.year
-        # Handle Jan page referencing late Dec
         if mon_n > page_default_date.month + 1:
             yr -= 1
         try:
@@ -87,11 +98,9 @@ def _extract_market_and_date(raw_cell: str, page_default_date: date) -> Tuple[st
         except ValueError:
             eff_date = page_default_date
 
-    # Remove date & note suffix
     cleaned = re.split(r"\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|·", raw_cell, maxsplit=1, flags=re.I)[0]
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    low = cleaned.lower()
-    canonical = MARKET_ALIASES.get(low, cleaned)
+    canonical = MARKET_ALIASES.get(cleaned.lower(), cleaned)
     return canonical, eff_date, is_outdated_note
 
 
@@ -100,25 +109,14 @@ def _extract_page_date(soup: BeautifulSoup) -> date:
     m = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:\s+(\d{4}))?", title, re.I)
     today = ist_today()
     if m:
-        dnum = int(m.group(1))
-        mnum = MONTH_MAP[m.group(2).lower()]
-        yr = int(m.group(3)) if m.group(3) else today.year
         try:
-            return date(yr, mnum, dnum)
+            return date(int(m.group(3)) if m.group(3) else today.year, MONTH_MAP[m.group(2).lower()], int(m.group(1)))
         except ValueError:
             return today
     return today
 
 
-def _parse_market_table(
-    table,
-    page_date: date,
-    product_slug: str,
-    rate_type: str,
-    unit: str,
-    source_url: str,
-    divide_by_100: bool = False,
-) -> List[ScrapedRate]:
+def _parse_market_table(table, page_date: date, product_slug: str, rate_type: str, unit: str, source_url: str, divide_by_100: bool = False) -> List[ScrapedRate]:
     out: List[ScrapedRate] = []
     current_state = "India"
     for tr in table.find_all("tr"):
@@ -130,31 +128,22 @@ def _parse_market_table(
             if candidate.lower() in KNOWN_STATES:
                 current_state = "India" if candidate.lower() == "other" else candidate
             continue
-        if cols[0].lower() == "market":
-            continue
-        if len(cols) < 2:
+        if cols[0].lower() == "market" or len(cols) < 2:
             continue
 
         market_name, eff_date, is_outdated_note = _extract_market_and_date(cols[0], page_date)
         if not market_name:
             continue
-
         raw_price_text = cols[1].split("₹")[1] if "₹" in cols[1] else cols[1]
         raw_val = _parse_money(raw_price_text)
         if raw_val is None or raw_val <= 0:
             continue
 
-        if divide_by_100:
-            val = (raw_val / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        else:
-            val = raw_val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-        change_col = cols[-1] if len(cols) >= 3 else ""
-        change_val = _parse_change(change_col)
+        val = (raw_val / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if divide_by_100 else raw_val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        change_val = _parse_change(cols[-1] if len(cols) >= 3 else "")
         if divide_by_100 and change_val is not None:
             change_val = (change_val / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        # Infer state for known Kpfba Karnataka rows under "Other"
         state_name = current_state
         if state_name == "India" and any(k in market_name.lower() for k in ["kpfba", "davangere", "hubli", "kolar", "mahalingpur", "shimoga", "tumkur"]):
             state_name = "Karnataka"
@@ -173,13 +162,54 @@ def _parse_market_table(
             source_record_ref=f"ecr:{product_slug}:{market_name.lower().replace(' ', '-')}:{eff_date.isoformat()}",
             verification_status="reported",
             source_reported_change=change_val,
-            raw_payload={
-                "raw_market_cell": cols[0],
-                "raw_price_cell": cols[1],
-                "raw_change_cell": change_col,
-                "outdated_note_from_source": is_outdated_note,
-            },
+            raw_payload={"outdated_note_from_source": is_outdated_note},
         ))
+    return out
+
+
+def _parse_broiler_city_history(html: str, city_name: str, state_name: str, url: str) -> List[ScrapedRate]:
+    soup = BeautifulSoup(html, "html.parser")
+    today = ist_today()
+    out: List[ScrapedRate] = []
+    for tbl in soup.find_all("table"):
+        hdr = [c.get_text(" ", strip=True).lower() for c in tbl.find_all("tr")[0].find_all(["th", "td"])] if tbl.find_all("tr") else []
+        if "date" not in hdr:
+            continue
+        for tr in tbl.find_all("tr")[1:]:
+            cols = [c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])]
+            if len(cols) < 2:
+                continue
+            dm = re.search(r"(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", cols[0], re.I)
+            if not dm:
+                continue
+            day_n = int(dm.group(1))
+            mon_n = MONTH_MAP[dm.group(2).lower()]
+            yr = today.year - 1 if mon_n > today.month + 1 else today.year
+            try:
+                eff = date(yr, mon_n, day_n)
+            except ValueError:
+                continue
+            if eff > today:
+                continue
+            val = _parse_money(cols[1])
+            if val is None or val <= 0:
+                continue
+            chg = _parse_change(cols[2]) if len(cols) >= 3 else None
+            out.append(ScrapedRate(
+                market_name=city_name,
+                state_name=state_name,
+                product_slug="broiler-live",
+                rate_value=val.quantize(Decimal("0.01")),
+                unit="INR/kg",
+                effective_date=eff,
+                rate_type="live",
+                source_slug="eggandchickenrates",
+                source_label="Egg & Chicken Rates",
+                source_url=url,
+                source_record_ref=f"ecr:broiler-hist:{city_name.lower()}:{eff.isoformat()}",
+                verification_status="reported",
+                source_reported_change=chg,
+            ))
     return out
 
 
@@ -188,10 +218,11 @@ class EggAndChickenRatesScraper(BaseScraper):
     source_name = "Egg & Chicken Rates (eggandchickenrates.in)"
     BASE = "https://eggandchickenrates.in"
 
-    def __init__(self, include_eggs: bool = True, include_broilers: bool = True, include_cull: bool = True):
+    def __init__(self, include_eggs: bool = True, include_broilers: bool = True, include_cull: bool = True, include_broiler_history: bool = True):
         self.include_eggs = include_eggs
         self.include_broilers = include_broilers
         self.include_cull = include_cull
+        self.include_broiler_history = include_broiler_history
 
     def collect(self) -> List[ScrapedRate]:
         results: List[ScrapedRate] = []
@@ -203,36 +234,32 @@ class EggAndChickenRatesScraper(BaseScraper):
             page_date = _extract_page_date(soup)
             tables = soup.find_all("table")
             if tables:
-                results.extend(_parse_market_table(
-                    tables[0], page_date, "broiler-live", "live", "INR/kg", url,
-                ))
-            # Table 2 on /broiler-rate-today/ holds cull bird / spent hen rates
+                results.extend(_parse_market_table(tables[0], page_date, "broiler-live", "live", "INR/kg", url))
             if len(tables) >= 3 and self.include_cull:
                 cull_url = f"{self.BASE}/cull-bird-rate-today/"
                 try:
-                    c_html = self.fetch_html(cull_url)
-                    c_soup = BeautifulSoup(c_html, "html.parser")
+                    c_soup = BeautifulSoup(self.fetch_html(cull_url), "html.parser")
                     c_date = _extract_page_date(c_soup)
                     c_tables = c_soup.find_all("table")
                     if c_tables:
-                        results.extend(_parse_market_table(
-                            c_tables[0], c_date, "spent-hens", "cull", "INR/kg", cull_url,
-                        ))
+                        results.extend(_parse_market_table(c_tables[0], c_date, "spent-hens", "cull", "INR/kg", cull_url))
                 except Exception:
-                    # Fallback to cull table on broiler page with honest date
-                    results.extend(_parse_market_table(
-                        tables[2], page_date, "spent-hens", "cull", "INR/kg", url,
-                    ))
+                    results.extend(_parse_market_table(tables[2], page_date, "spent-hens", "cull", "INR/kg", url))
 
         if self.include_eggs:
             url = f"{self.BASE}/egg-rate-today/"
-            html = self.fetch_html(url)
-            soup = BeautifulSoup(html, "html.parser")
+            soup = BeautifulSoup(self.fetch_html(url), "html.parser")
             page_date = _extract_page_date(soup)
             tables = soup.find_all("table")
             if tables:
-                results.extend(_parse_market_table(
-                    tables[0], page_date, "egg-necc", "necc", "INR/egg", url, divide_by_100=True,
-                ))
+                results.extend(_parse_market_table(tables[0], page_date, "egg-necc", "necc", "INR/egg", url, divide_by_100=True))
+
+        if self.include_broiler_history:
+            for slug, cname, sname in PRIORITY_HISTORY_CITIES:
+                try:
+                    h_url = f"{self.BASE}/broiler-rate/{slug}/"
+                    results.extend(_parse_broiler_city_history(self.fetch_html(h_url), cname, sname, h_url))
+                except Exception:
+                    continue
 
         return results

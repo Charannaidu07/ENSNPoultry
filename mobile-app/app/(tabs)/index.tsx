@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -90,9 +90,16 @@ export default function HomeScreen() {
     >
       <View style={[styles.hero, { backgroundColor: colors.primaryDark, paddingTop: Math.max(insets.top + 12, 24) }]}>
         <View style={styles.heroTopRow}>
-          <View>
-            <Text style={styles.brand}>{t('appName')}</Text>
-            <Text style={styles.greeting}>{t('greeting')}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+            <Image
+              source={require('../../assets/logo.png')}
+              style={{ width: 46, height: 46, borderRadius: 12, backgroundColor: '#fff' }}
+              resizeMode="contain"
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.brand}>{t('appName')}</Text>
+              <Text style={styles.greeting} numberOfLines={1}>{t('greeting')}</Text>
+            </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity style={styles.iconBtn} onPress={handleShare}>
@@ -166,6 +173,27 @@ export default function HomeScreen() {
         </View>
         {sparkData.length >= 2 ? <View style={{ marginTop: 8 }}><SparklineChart data={sparkData} height={60} color={colors.up} /></View> : null}
         {eggRate ? <Text style={[styles.metaLine, { color: colors.textMuted, marginTop: 4 }]}>{eggRate.effective_date} · {eggRate.source}</Text> : null}
+      </View>
+
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Live Stats & Priority States</Text>
+      </View>
+      <View style={styles.quickGrid}>
+        {[
+          { label: 'AP Rates', code: 'AP', route: '/(tabs)/rates' },
+          { label: 'TN Rates', code: 'TN', route: '/(tabs)/rates' },
+          { label: 'KA Rates', code: 'KA', route: '/(tabs)/rates' },
+          { label: 'TG Rates', code: 'TG', route: '/(tabs)/rates' },
+        ].map((st) => (
+          <TouchableOpacity
+            key={st.code}
+            style={[styles.quickBtn, SHADOW, { backgroundColor: colors.primarySoft, width: '22.8%' }]}
+            onPress={() => router.push(st.route as any)}
+          >
+            <Text style={{ fontSize: 16, fontWeight: '900', color: colors.primaryDark }}>{st.code}</Text>
+            <Text style={[styles.quickText, { color: colors.textSecondary, fontSize: 10 }]}>{st.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       <View style={styles.sectionHeader}>
