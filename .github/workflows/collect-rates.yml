@@ -1,0 +1,25 @@
+name: Scheduled Live Rate Collection (Backup Trigger)
+
+on:
+  schedule:
+    # Runs every 30 minutes (UTC) as a reliable external trigger if backend secrets are configured
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger authenticated backend collection
+        env:
+          BACKEND_URL: ${{ secrets.ENSN_BACKEND_URL }}
+          ADMIN_API_KEY: ${{ secrets.ENSN_ADMIN_API_KEY }}
+        run: |
+          if [ -z "$BACKEND_URL" ]; then
+            echo "ENSN_BACKEND_URL secret not configured yet — skipping remote sync trigger."
+            exit 0
+          fi
+          curl -sf -X POST "${BACKEND_URL%/}/api/admin/sync" \
+            -H "X-Admin-Key: ${ADMIN_API_KEY}" \
+            -H "Content-Type: application/json" \
+            --max-time 120

@@ -1,93 +1,94 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Alert,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
-import { COLORS, RADIUS, SHADOW } from '../constants/theme';
+import { RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
-import { UserRole } from '../storage/seedData';
 import { LanguageCode } from '../translations';
 
 export default function ProfileScreen() {
-  const { role, setRole, language, setLanguage, apiUrl, setApiUrl, syncStatus, lastSyncedAt, syncWithBackend } = useApp();
-  const [urlDraft, setUrlDraft] = useState(apiUrl);
-  const [checking, setChecking] = useState(false);
+  const {
+    language,
+    setLanguage,
+    darkMode,
+    setDarkMode,
+    colors,
+    apiUrl,
+    syncStatus,
+    lastSyncedAt,
+    lastError,
+    refreshLiveData,
+  } = useApp();
 
-  const handleTestSync = async () => {
-    setChecking(true);
-    setApiUrl(urlDraft.trim());
-    const res = await syncWithBackend();
-    setChecking(false);
-    Alert.alert(res.ok ? 'Connected' : 'Offline Mode Active', res.message);
+  const handleSync = async () => {
+    await refreshLiveData();
+    Alert.alert('Refresh complete', `Status: ${syncStatus.toUpperCase()}`);
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 14, paddingBottom: 32 }}>
-      <View style={[styles.card, SHADOW]}>
-        <Text style={styles.title}>Language / భాష / மொழி</Text>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 14, paddingBottom: 32 }}>
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.text }]}>Language / భాష / மொழி / भाषा</Text>
         <View style={styles.chipRow}>
           {[
             { k: 'en', l: 'English' },
-            { k: 'te', l: 'తెలుగు (Telugu)' },
-            { k: 'ta', l: 'தமிழ் (Tamil)' },
+            { k: 'te', l: 'తెలుగు' },
+            { k: 'ta', l: 'தமிழ்' },
+            { k: 'hi', l: 'हिन्दी' },
           ].map((x) => (
             <TouchableOpacity
               key={x.k}
-              style={[styles.chip, language === x.k && styles.chipActive]}
+              style={[
+                styles.chip,
+                { borderColor: colors.border, backgroundColor: language === x.k ? colors.primary : colors.surfaceAlt },
+              ]}
               onPress={() => setLanguage(x.k as LanguageCode)}
             >
-              <Text style={[styles.chipText, language === x.k && styles.chipTextActive]}>{x.l}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      <View style={[styles.card, SHADOW]}>
-        <Text style={styles.title}>Active Role (Preview Permissions)</Text>
-        <Text style={styles.sub}>Guest farmers do not need login to view daily rates & history.</Text>
-        <View style={styles.chipRow}>
-          {(['guest', 'farmer', 'trader', 'admin'] as UserRole[]).map((r) => (
-            <TouchableOpacity
-              key={r}
-              style={[styles.chip, role === r && styles.chipActive]}
-              onPress={() => setRole(r)}
-            >
-              <Text style={[styles.chipText, role === r && styles.chipTextActive]}>
-                {r.toUpperCase()}
+              <Text style={[styles.chipText, { color: language === x.k ? '#fff' : colors.textSecondary }]}>
+                {x.l}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
       </View>
 
-      <View style={[styles.card, SHADOW]}>
-        <Text style={styles.title}>Backend API Connection</Text>
-        <Text style={styles.sub}>
-          Status: {syncStatus === 'synced' ? `Synced (${lastSyncedAt})` : 'Offline illustrative mode'}
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+        <View>
+          <Text style={[styles.title, { color: colors.text }]}>Dark Theme</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>Switch between light and dark mode</Text>
+        </View>
+        <Switch value={darkMode} onValueChange={setDarkMode} trackColor={{ true: colors.primary }} />
+      </View>
+
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.text }]}>Live Market Data Connection</Text>
+        <Text style={[styles.sub, { color: colors.textMuted }]}>
+          Endpoint configured at build time (zero manual setup required):{'\n'}
+          {apiUrl}
         </Text>
-        <TextInput
-          style={styles.input}
-          value={urlDraft}
-          onChangeText={setUrlDraft}
-          autoCapitalize="none"
-          placeholder="http://YOUR-SERVER-IP:8000"
-        />
-        <TouchableOpacity style={styles.syncBtn} onPress={handleTestSync} disabled={checking}>
-          <Text style={styles.syncText}>{checking ? 'Checking...' : 'Test Connection & Sync'}</Text>
+        <Text style={[styles.sub, { color: syncStatus === 'live' ? colors.up : colors.warn, fontWeight: '700', marginTop: 6 }]}>
+          Status: {syncStatus.toUpperCase()}
+          {lastSyncedAt ? ` · Last sync: ${lastSyncedAt}` : ''}
+        </Text>
+        {lastError ? (
+          <Text style={[styles.sub, { color: colors.down, marginTop: 4 }]}>{lastError}</Text>
+        ) : null}
+        <TouchableOpacity style={[styles.syncBtn, { backgroundColor: colors.primaryDark }]} onPress={handleSync}>
+          <Text style={styles.syncText}>Refresh Live Data Now</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={[styles.card, SHADOW]}>
-        <Text style={styles.title}>About ENSN Poultry Market</Text>
-        <Text style={styles.sub}>
-          Version 1.0.0 · India's Poultry Market in Your Pocket.{'\n'}
-          Built with React Native (Expo), FastAPI, PostgreSQL/SQLite, Python scrapers & AI forecasting.
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.text }]}>Data Integrity Guarantee</Text>
+        <Text style={[styles.sub, { color: colors.textMuted }]}>
+          ENSN Poultry Market v2.0 never fabricates or substitutes missing market rates. Uncollected categories show "Rate unavailable", and older rates show their original published date.
         </Text>
       </View>
     </ScrollView>
@@ -95,16 +96,12 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  card: { backgroundColor: '#fff', borderRadius: RADIUS.lg, padding: 14, marginBottom: 12 },
-  title: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  sub: { fontSize: 12, color: COLORS.textMuted, marginTop: 4, lineHeight: 18 },
+  card: { borderRadius: RADIUS.lg, padding: 14, marginBottom: 12 },
+  title: { fontSize: 15, fontWeight: '800' },
+  sub: { fontSize: 12, marginTop: 4, lineHeight: 18 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.pill, backgroundColor: COLORS.surfaceAlt, borderWidth: 1, borderColor: COLORS.border },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  chipTextActive: { color: '#fff' },
-  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: 10, fontSize: 13, color: COLORS.text, backgroundColor: COLORS.surfaceAlt, marginTop: 10 },
-  syncBtn: { backgroundColor: COLORS.primaryDark, borderRadius: RADIUS.md, paddingVertical: 11, alignItems: 'center', marginTop: 10 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.pill, borderWidth: 1 },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  syncBtn: { borderRadius: RADIUS.md, paddingVertical: 11, alignItems: 'center', marginTop: 12 },
   syncText: { color: '#fff', fontWeight: '800', fontSize: 13 },
 });

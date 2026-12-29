@@ -10,54 +10,65 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { COLORS, RADIUS, SHADOW } from '../constants/theme';
+import { RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
-import { ALL_INDIA_STATES_UTS, MARKETS } from '../storage/seedData';
 
 export default function MarketsScreen() {
   const router = useRouter();
-  const { selectedMarket, setSelectedMarket, favourites, toggleFavourite } = useApp();
+  const { selectedMarket, setSelectedMarket, favourites, toggleFavourite, liveMarkets, colors } = useApp();
   const [priorityFilter, setPriorityFilter] = useState<number>(0);
+  const [liveOnly, setLiveOnly] = useState(false);
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
-    return MARKETS.filter((m) => {
+    return liveMarkets.filter((m) => {
+      if (liveOnly && !m.has_live_rates) return false;
       if (priorityFilter > 0 && m.priority !== priorityFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
           m.name.toLowerCase().includes(q) ||
           m.state.toLowerCase().includes(q) ||
-          m.district.toLowerCase().includes(q)
+          (m.district || '').toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [priorityFilter, search]);
+  }, [liveMarkets, priorityFilter, liveOnly, search]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.top}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={[styles.top, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <TextInput
-          style={styles.search}
+          style={[styles.search, { backgroundColor: colors.surfaceAlt, borderColor: colors.border, color: colors.text }]}
           placeholder="Search market, district, or state..."
-          placeholderTextColor={COLORS.textMuted}
+          placeholderTextColor={colors.textMuted}
           value={search}
           onChangeText={setSearch}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 10 }}>
+          <TouchableOpacity
+            style={[styles.chip, { borderColor: colors.border, backgroundColor: liveOnly ? colors.up : colors.surfaceAlt }]}
+            onPress={() => setLiveOnly((v) => !v)}
+          >
+            <Text style={[styles.chipText, { color: liveOnly ? '#fff' : colors.textSecondary }]}>
+              Live Data Only
+            </Text>
+          </TouchableOpacity>
           {[
-            { k: 0, l: 'All Markets' },
-            { k: 1, l: 'Priority 1 (AP/TN)' },
-            { k: 2, l: 'Priority 2 (South)' },
-            { k: 3, l: 'Priority 3 (India)' },
+            { k: 0, l: `All (${liveMarkets.length})` },
+            { k: 1, l: 'P1 (AP/TN)' },
+            { k: 2, l: 'P2 (South)' },
+            { k: 3, l: 'P3 (India)' },
           ].map((x) => (
             <TouchableOpacity
               key={x.k}
-              style={[styles.chip, priorityFilter === x.k && styles.chipActive]}
+              style={[styles.chip, { borderColor: colors.border, backgroundColor: priorityFilter === x.k ? colors.primary : colors.surfaceAlt }]}
               onPress={() => setPriorityFilter(x.k)}
             >
-              <Text style={[styles.chipText, priorityFilter === x.k && styles.chipTextActive]}>{x.l}</Text>
+              <Text style={[styles.chipText, { color: priorityFilter === x.k ? '#fff' : colors.textSecondary }]}>
+                {x.l}
+              </Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -70,90 +81,50 @@ export default function MarketsScreen() {
           return (
             <TouchableOpacity
               key={m.slug}
-              style={[styles.card, SHADOW, isActive && styles.cardActive]}
+              style={[
+                styles.card,
+                SHADOW,
+                {
+                  backgroundColor: isActive ? colors.primarySoft : colors.surface,
+                  borderColor: isActive ? colors.primary : 'transparent',
+                },
+              ]}
               onPress={() => {
                 setSelectedMarket(m.slug);
                 router.back();
               }}
             >
               <View style={{ flex: 1 }}>
-                <Text style={styles.name}>
+                <Text style={[styles.name, { color: colors.text }]}>
                   {m.name} {isActive ? '✓' : ''}
                 </Text>
-                <Text style={styles.sub}>
-                  {m.district}, {m.state} · P{m.priority}
+                <Text style={[styles.sub, { color: colors.textMuted }]}>
+                  {m.state} · Priority {m.priority}
                 </Text>
-                <Text style={styles.rates}>
-                  Paper ₹{m.paperRate} · Billing ₹{m.billingRate} · DOC ₹{m.docRate} · Egg ₹{m.eggRate.toFixed(2)}
+                <Text style={[styles.rates, { color: m.has_live_rates ? colors.up : colors.textMuted }]}>
+                  {m.has_live_rates
+                    ? `${m.rate_count} real records · Latest: ${m.last_rate_date}`
+                    : 'No live source data collected yet'}
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => toggleFavourite(m.slug)}
-                style={styles.starBtn}
-              >
-                <Ionicons
-                  name={isFav ? 'star' : 'star-outline'}
-                  size={22}
-                  color={isFav ? COLORS.accent : COLORS.textMuted}
-                />
+              <TouchableOpacity onPress={() => toggleFavourite(m.slug)} style={{ padding: 8 }}>
+                <Ionicons name={isFav ? 'star' : 'star-outline'} size={22} color={isFav ? colors.accent : colors.textMuted} />
               </TouchableOpacity>
             </TouchableOpacity>
           );
         })}
-
-        <View style={[styles.allIndiaBox, SHADOW]}>
-          <Text style={styles.allIndiaTitle}>All India Coverage Roadmap (28 States & 8 UTs)</Text>
-          <Text style={styles.allIndiaSub}>
-            States & UTs registered in ENSN backend database:
-          </Text>
-          <Text style={styles.allIndiaList}>{ALL_INDIA_STATES_UTS.join(' · ')}</Text>
-        </View>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  top: { backgroundColor: '#fff', padding: 14, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  search: {
-    backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    color: COLORS.text,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  chipTextActive: { color: '#fff' },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: RADIUS.md,
-    padding: 14,
-    marginBottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-  },
-  cardActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
-  name: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  sub: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
-  rates: { fontSize: 11, color: COLORS.primaryDark, fontWeight: '700', marginTop: 4 },
-  starBtn: { padding: 8 },
-  allIndiaBox: { backgroundColor: '#fff', borderRadius: RADIUS.lg, padding: 14, marginTop: 12 },
-  allIndiaTitle: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  allIndiaSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 3 },
-  allIndiaList: { fontSize: 11, color: COLORS.textSecondary, marginTop: 8, lineHeight: 17 },
+  top: { padding: 14, borderBottomWidth: 1 },
+  search: { borderWidth: 1, borderRadius: RADIUS.md, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13 },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.pill, borderWidth: 1 },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  card: { borderRadius: RADIUS.md, padding: 14, marginBottom: 8, flexDirection: 'row', alignItems: 'center', borderWidth: 1.5 },
+  name: { fontSize: 15, fontWeight: '800' },
+  sub: { fontSize: 12, marginTop: 2 },
+  rates: { fontSize: 11, fontWeight: '700', marginTop: 4 },
 });

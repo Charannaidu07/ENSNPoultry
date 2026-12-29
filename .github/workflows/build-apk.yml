@@ -49,6 +49,8 @@ jobs:
 
       - name: Build release APK
         working-directory: mobile-app/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ secrets.ENSN_BACKEND_URL || 'https://ensn-poultry-api.up.railway.app' }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon

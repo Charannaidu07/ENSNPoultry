@@ -1,115 +1,113 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { COLORS, RADIUS, SHADOW } from '../constants/theme';
+import { RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
-import { buildHistoricalSeries, MARKETS } from '../storage/seedData';
-import { StatusBadge } from '../components/StatusBadge';
 
 export default function PredictionsScreen() {
-  const { selectedMarket } = useApp();
-  const market = useMemo(
-    () => MARKETS.find((m) => m.slug === selectedMarket) || MARKETS[0],
-    [selectedMarket]
-  );
+  const { selectedMarket, liveMarkets, fetchPredictions, colors } = useApp();
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(null);
 
-  const forecast = useMemo(() => {
-    const hist = buildHistoricalSeries(market.slug, 30);
-    const vals = hist.map((p) => p.billing);
-    const current = vals[vals.length - 1];
-    const ma7 = vals.slice(-7).reduce((a, b) => a + b, 0) / 7;
-    const momentum = (current - vals[vals.length - 8]) / 7;
+  const marketName = liveMarkets.find((m) => m.slug === selectedMarket)?.name || selectedMarket.toUpperCase();
 
-    const horizons = [
-      { label: "Tomorrow's estimate", days: 1, band: 3 },
-      { label: '3-day forecast', days: 3, band: 5 },
-      { label: '7-day outlook', days: 7, band: 8 },
-    ].map((h) => {
-      const est = Math.round(current + momentum * Math.min(h.days, 4) * 0.55);
-      return {
-        ...h,
-        est,
-        low: est - h.band,
-        high: est + h.band,
-        delta: est - current,
-      };
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchPredictions(selectedMarket, 'egg-necc').then((res) => {
+      if (!active) return;
+      setData(res);
+      setLoading(false);
     });
-
-    const demand =
-      current > ma7
-        ? 'Firm buying momentum — current spot is above 7-day moving average.'
-        : 'Balanced-to-soft demand — spot trading near or below 7-day average.';
-    return { current, ma7: ma7.toFixed(1), horizons, demand };
-  }, [market.slug]);
+    return () => {
+      active = false;
+    };
+  }, [selectedMarket, fetchPredictions]);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 14, paddingBottom: 32 }}>
-      <View style={styles.disclaimer}>
-        <Text style={styles.disclaimerTitle}>Estimates Only — Not Guaranteed Prices</Text>
-        <Text style={styles.disclaimerText}>
-          Production backend runs RandomForest/XGBoost/LightGBM/Prophet models evaluated against persistence baselines and displays uncertainty ranges. Offline view uses momentum heuristic on illustrative data.
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 14, paddingBottom: 32 }}>
+      <View style={[styles.disclaimer, { backgroundColor: colors.sampleBg }]}>
+        <Text style={[styles.disclaimerTitle, { color: colors.sample }]}>
+          Estimates Only — Never Guaranteed Future Prices
+        </Text>
+        <Text style={[styles.disclaimerText, { color: colors.textSecondary }]}>
+          Models train strictly on REAL stored historical rates and benchmark against a naive persistence baseline. When fewer than 17 real days exist, forecasts are honestly marked unavailable.
         </Text>
       </View>
 
-      <View style={[styles.summaryCard, SHADOW]}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.marketName}>{market.name} Broiler Billing</Text>
-          <StatusBadge status="sample" />
-        </View>
-        <Text style={styles.currentVal}>₹{forecast.current}/kg</Text>
-        <Text style={styles.meta}>7-Day MA: ₹{forecast.ma7}/kg</Text>
-      </View>
-
-      {forecast.horizons.map((h) => (
-        <View key={h.days} style={[styles.fCard, SHADOW]}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.fLabel}>{h.label}</Text>
-            <Text style={styles.fRange}>
-              Uncertainty range: ₹{h.low} – ₹{h.high}/kg
+      {loading ? (
+        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+      ) : data && data.available ? (
+        <>
+          <View style={[styles.summaryCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.marketName, { color: colors.text }]}>
+              {marketName} · {data.product}
+            </Text>
+            <Text style={[styles.currentVal, { color: colors.text }]}>
+              ₹{data.current_rate} {data.unit}
+            </Text>
+            <Text style={[styles.meta, { color: colors.textMuted }]}>
+              Trained on {data.data_points} real days · {data.model_name}
+            </Text>
+            <Text style={[styles.meta, { color: colors.textMuted }]}>
+              Baseline MAE: ₹{data.baseline_mae} · Model MAE: ₹{data.model_mae}
             </Text>
           </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.fVal}>₹{h.est}/kg</Text>
-            <Text style={[styles.fDelta, { color: h.delta >= 0 ? COLORS.up : COLORS.down }]}>
-              {h.delta >= 0 ? `↑ +₹${h.delta}` : `↓ -₹${Math.abs(h.delta)}`}
-            </Text>
-          </View>
-        </View>
-      ))}
 
-      <View style={[styles.insightCard, SHADOW]}>
-        <Text style={styles.iTitle}>Demand & Momentum Analysis</Text>
-        <Text style={styles.iBody}>{forecast.demand}</Text>
-      </View>
-      <View style={[styles.insightCard, SHADOW]}>
-        <Text style={styles.iTitle}>Seasonal & Input Cost Factors</Text>
-        <Text style={styles.iBody}>
-          Winter festival demand supports firmer broiler & egg rates. Watch maize (₹2,380/qtl sample) and soya DOC (₹38,500/t sample) as key feed cost drivers.
-        </Text>
-      </View>
-      <View style={[styles.insightCard, SHADOW]}>
-        <Text style={styles.iTitle}>Anomaly Detection Status</Text>
-        <Text style={styles.iBody}>No unusual price spike flagged in the latest Chittoor/AP-TN illustrative series.</Text>
-      </View>
+          {(data.forecasts || []).map((f: any) => (
+            <View key={f.horizon_days} style={[styles.fCard, SHADOW, { backgroundColor: colors.surface }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.fLabel, { color: colors.text }]}>
+                  {f.label} ({f.target_date})
+                </Text>
+                <Text style={[styles.fRange, { color: colors.textMuted }]}>
+                  Range: ₹{f.lower_bound} – ₹{f.upper_bound}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={[styles.fVal, { color: colors.primary }]}>₹{f.predicted_rate}</Text>
+                <Text style={[styles.fDelta, { color: f.delta >= 0 ? colors.up : colors.down }]}>
+                  {f.delta >= 0 ? `↑ +₹${f.delta}` : `↓ -₹${Math.abs(f.delta)}`}
+                </Text>
+              </View>
+            </View>
+          ))}
+
+          <View style={[styles.insightCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.iTitle, { color: colors.text }]}>Demand Analysis</Text>
+            <Text style={[styles.iBody, { color: colors.textSecondary }]}>{data.demand_analysis}</Text>
+          </View>
+          <View style={[styles.insightCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.iTitle, { color: colors.text }]}>Seasonal Note</Text>
+            <Text style={[styles.iBody, { color: colors.textSecondary }]}>{data.seasonal_note}</Text>
+          </View>
+        </>
+      ) : (
+        <View style={[styles.summaryCard, SHADOW, { backgroundColor: colors.surface }]}>
+          <Text style={[styles.marketName, { color: colors.text }]}>Forecast Unavailable</Text>
+          <Text style={[styles.iBody, { color: colors.textMuted, marginTop: 6 }]}>
+            {data?.message || 'Insufficient real historical data collected yet.'}
+          </Text>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  disclaimer: { backgroundColor: COLORS.sampleBg, borderRadius: RADIUS.lg, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#ddd6fe' },
-  disclaimerTitle: { fontSize: 13, fontWeight: '800', color: COLORS.sample },
-  disclaimerText: { fontSize: 11, color: COLORS.textSecondary, marginTop: 4, lineHeight: 16 },
-  summaryCard: { backgroundColor: '#fff', borderRadius: RADIUS.lg, padding: 16, marginBottom: 12 },
-  marketName: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  currentVal: { fontSize: 32, fontWeight: '900', color: COLORS.text, marginTop: 4 },
-  meta: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
-  fCard: { backgroundColor: '#fff', borderRadius: RADIUS.md, padding: 14, marginBottom: 10, flexDirection: 'row', alignItems: 'center' },
-  fLabel: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  fRange: { fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
-  fVal: { fontSize: 20, fontWeight: '900', color: COLORS.primary },
+  disclaimer: { borderRadius: RADIUS.lg, padding: 14, marginBottom: 12 },
+  disclaimerTitle: { fontSize: 13, fontWeight: '800' },
+  disclaimerText: { fontSize: 11, marginTop: 4, lineHeight: 16 },
+  summaryCard: { borderRadius: RADIUS.lg, padding: 16, marginBottom: 12 },
+  marketName: { fontSize: 15, fontWeight: '800' },
+  currentVal: { fontSize: 30, fontWeight: '900', marginTop: 4 },
+  meta: { fontSize: 11.5, marginTop: 3 },
+  fCard: { borderRadius: RADIUS.md, padding: 14, marginBottom: 10, flexDirection: 'row', alignItems: 'center' },
+  fLabel: { fontSize: 14, fontWeight: '800' },
+  fRange: { fontSize: 11, marginTop: 2 },
+  fVal: { fontSize: 20, fontWeight: '900' },
   fDelta: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-  insightCard: { backgroundColor: '#fff', borderRadius: RADIUS.md, padding: 14, marginBottom: 10 },
-  iTitle: { fontSize: 13, fontWeight: '800', color: COLORS.text },
-  iBody: { fontSize: 12, color: COLORS.textSecondary, marginTop: 4, lineHeight: 18 },
+  insightCard: { borderRadius: RADIUS.md, padding: 14, marginBottom: 10 },
+  iTitle: { fontSize: 13, fontWeight: '800' },
+  iBody: { fontSize: 12, marginTop: 4, lineHeight: 18 },
 });

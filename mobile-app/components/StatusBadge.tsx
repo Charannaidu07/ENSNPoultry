@@ -9,6 +9,7 @@ const STATUS_META: Record<VerificationStatus, { label: string; color: string; bg
   pending: { label: 'Pending', color: COLORS.warn, bg: COLORS.warnBg },
   outdated: { label: 'Outdated', color: COLORS.textSecondary, bg: '#e2e8f0' },
   conflicting: { label: 'Conflicting', color: COLORS.conflict, bg: COLORS.conflictBg },
+  flagged: { label: 'Flagged', color: COLORS.conflict, bg: COLORS.conflictBg },
   sample: { label: 'Sample', color: COLORS.sample, bg: COLORS.sampleBg },
 };
 

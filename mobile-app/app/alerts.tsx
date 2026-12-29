@@ -13,15 +13,14 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { COLORS, RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
-import { MARKETS } from '../storage/seedData';
 
 export default function AlertsScreen() {
-  const { selectedMarket, alerts, addAlert, removeAlert, toggleAlert } = useApp();
+  const { selectedMarket, liveMarkets, alerts, addAlert, removeAlert, toggleAlert } = useApp();
   const [threshold, setThreshold] = useState('115');
   const [condition, setCondition] = useState<'above' | 'below'>('above');
   const [summaryTime, setSummaryTime] = useState('07:30');
 
-  const market = MARKETS.find((m) => m.slug === selectedMarket) || MARKETS[0];
+  const market = liveMarkets.find((m) => m.slug === selectedMarket) || { slug: selectedMarket, name: selectedMarket.toUpperCase(), state: '' };
 
   const handleCreate = () => {
     const val = Number(threshold);

@@ -10,15 +10,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { COLORS, RADIUS, SHADOW } from '../../constants/theme';
-import { MARKETS } from '../../storage/seedData';
+import { useApp } from '../../storage/AppContext';
 
 export default function ToolsScreen() {
   const insets = useSafeAreaInsets();
+  const { liveRates, colors } = useApp();
   const [tab, setTab] = useState<'sell' | 'fcr' | 'more'>('sell');
 
   // Smart Selling Assistant inputs
   const [liveWeightKg, setLiveWeightKg] = useState('2000');
-  const [transportRatePerKm, setTransportRatePerKm] = useState('28');
+  const [transportCost, setTransportCost] = useState('1500');
   const [commissionPct, setCommissionPct] = useState('0.5');
   const [shrinkagePct, setShrinkagePct] = useState('1.0');
   const [loadingFee, setLoadingFee] = useState('800');
@@ -39,26 +40,26 @@ export default function ToolsScreen() {
 
   const compareRows = useMemo(() => {
     const wt = Math.max(0, Number(liveWeightKg) || 0);
-    const rateKm = Math.max(0, Number(transportRatePerKm) || 0);
+    const transport = Math.max(0, Number(transportCost) || 0);
     const comm = Math.max(0, Number(commissionPct) || 0);
     const shrink = Math.max(0, Number(shrinkagePct) || 0);
     const load = Math.max(0, Number(loadingFee) || 0);
 
-    const candidates = MARKETS.filter((m) =>
-      ['chittoor', 'vellore', 'tirupati', 'palamaner', 'hosur', 'bengaluru', 'chennai', 'ranipet'].includes(m.slug)
+    const candidates = liveRates.filter(
+      (r) => r.product_slug === 'broiler-live' || r.product_slug === 'broiler-billing'
     );
     return candidates
-      .map((m) => {
+      .slice(0, 12)
+      .map((r) => {
         const effWt = wt * (1 - shrink / 100);
-        const gross = effWt * m.billingRate;
-        const transport = m.distanceKmFromChittoor * rateKm;
+        const gross = effWt * r.rate_value;
         const commissionAmt = gross * (comm / 100);
         const net = gross - transport - commissionAmt - load;
         const netPerKg = wt > 0 ? net / wt : 0;
-        return { market: m, transport, net, netPerKg, effWt };
+        return { market: r, transport, net, netPerKg, effWt };
       })
       .sort((a, b) => b.net - a.net);
-  }, [liveWeightKg, transportRatePerKm, commissionPct, shrinkagePct, loadingFee]);
+  }, [liveRates, liveWeightKg, transportCost, commissionPct, shrinkagePct, loadingFee]);
 
   const fcrStats = useMemo(() => {
     const f = Number(feedKg) || 0;
@@ -125,7 +126,7 @@ export default function ToolsScreen() {
             <View style={[styles.card, SHADOW]}>
               <Text style={styles.cardTitle}>Where should I sell my broilers?</Text>
               <Text style={styles.cardNote}>
-                Compares net realization using sample billing rates after transport, shrinkage, commission & loading.
+                Compares net realization using REAL live collected broiler rates after transport, shrinkage, commission & loading.
               </Text>
               <View style={styles.inputRow}>
                 <View style={styles.inputGroup}>
@@ -133,8 +134,8 @@ export default function ToolsScreen() {
                   <TextInput style={styles.input} keyboardType="numeric" value={liveWeightKg} onChangeText={setLiveWeightKg} />
                 </View>
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Transport (₹/km)</Text>
-                  <TextInput style={styles.input} keyboardType="numeric" value={transportRatePerKm} onChangeText={setTransportRatePerKm} />
+                  <Text style={styles.label}>Est. transport (₹)</Text>
+                  <TextInput style={styles.input} keyboardType="numeric" value={transportCost} onChangeText={setTransportCost} />
                 </View>
               </View>
               <View style={styles.inputRow}>
@@ -153,14 +154,22 @@ export default function ToolsScreen() {
               </View>
             </View>
 
+            {compareRows.length === 0 ? (
+              <View style={[styles.card, SHADOW]}>
+                <Text style={styles.cardNote}>
+                  No live broiler rates loaded yet. Pull down to refresh on Home.
+                </Text>
+              </View>
+            ) : null}
+
             {compareRows.map((row, idx) => (
-              <View key={row.market.slug} style={[styles.resultRow, SHADOW, idx === 0 && styles.bestRow]}>
+              <View key={`${row.market.id}-${idx}`} style={[styles.resultRow, SHADOW, idx === 0 && styles.bestRow]}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.resTitle}>
-                    {idx === 0 ? '🏆 ' : ''}{row.market.name} ({row.market.stateCode})
+                    {idx === 0 ? '🏆 ' : ''}{row.market.market} ({row.market.state})
                   </Text>
                   <Text style={styles.resSub}>
-                    Billing ₹{row.market.billingRate}/kg · Dist {row.market.distanceKmFromChittoor} km · Transport ₹{Math.round(row.transport).toLocaleString()}
+                    Rate ₹{row.market.rate_value}/kg · {row.market.effective_date} · {row.market.source}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>

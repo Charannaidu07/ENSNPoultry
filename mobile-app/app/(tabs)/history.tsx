@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,11 +10,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
-import { COLORS, RADIUS, SHADOW } from '../../constants/theme';
-import { useApp } from '../../storage/AppContext';
-import { buildHistoricalSeries, MARKETS } from '../../storage/seedData';
+import { RADIUS, SHADOW } from '../../constants/theme';
+import { LiveHistoryPoint, useApp } from '../../storage/AppContext';
 import { HistoryChart } from '../../components/HistoryChart';
-import { StatusBadge } from '../../components/StatusBadge';
 
 const RANGES = [
   { label: '7D', days: 7 },
@@ -21,74 +20,63 @@ const RANGES = [
   { label: '30D', days: 30 },
   { label: '50D', days: 50 },
   { label: '90D', days: 90 },
-  { label: '6M', days: 180 },
+  { label: '180D', days: 180 },
   { label: '1Y', days: 365 },
 ];
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { selectedMarket, t } = useApp();
+  const { selectedMarket, liveMarkets, fetchHistory, colors, t } = useApp();
   const [days, setDays] = useState(50);
-  const [metric, setMetric] = useState<'broiler' | 'egg' | 'doc'>('broiler');
+  const [product, setProduct] = useState<'egg-necc' | 'broiler' | 'spent-hens'>('egg-necc');
+  const [loading, setLoading] = useState(true);
+  const [series, setSeries] = useState<LiveHistoryPoint[]>([]);
+  const [stats, setStats] = useState<Record<string, any>>({});
 
-  const market = useMemo(
-    () => MARKETS.find((m) => m.slug === selectedMarket) || MARKETS[0],
-    [selectedMarket]
-  );
+  const marketName = liveMarkets.find((m) => m.slug === selectedMarket)?.name || selectedMarket.toUpperCase();
 
-  const fullSeries = useMemo(() => buildHistoricalSeries(market.slug, 365), [market.slug]);
-  const sliced = useMemo(() => fullSeries.slice(-days), [fullSeries, days]);
-
-  const stats = useMemo(() => {
-    const vals = sliced.map((p) =>
-      metric === 'broiler' ? p.billing : metric === 'egg' ? p.egg : p.doc
-    );
-    const high = Math.max(...vals);
-    const low = Math.min(...vals);
-    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    const variance = vals.reduce((a, v) => a + Math.pow(v - avg, 2), 0) / vals.length;
-    const volPct = avg > 0 ? ((Math.sqrt(variance) / avg) * 100).toFixed(2) : '0.00';
-    const ma7 =
-      vals.slice(-7).reduce((a, b) => a + b, 0) / Math.min(7, vals.length);
-    const delta = vals[vals.length - 1] - vals[0];
-    return {
-      vals,
-      high,
-      low,
-      avg: metric === 'egg' ? avg.toFixed(2) : avg.toFixed(1),
-      ma7: metric === 'egg' ? ma7.toFixed(2) : ma7.toFixed(1),
-      volPct,
-      delta: metric === 'egg' ? delta.toFixed(2) : delta.toFixed(0),
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchHistory(selectedMarket, product, days).then((res) => {
+      if (!active) return;
+      setSeries(res.series);
+      setStats(res.analytics);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
     };
-  }, [sliced, metric]);
-
-  const unitLabel = metric === 'broiler' ? '₹/kg' : metric === 'egg' ? '₹/egg' : '₹/bird';
+  }, [selectedMarket, product, days, fetchHistory]);
 
   return (
     <ScrollView
-      style={[styles.container, { paddingTop: insets.top }]}
+      style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}
       contentContainerStyle={{ paddingBottom: 28 }}
     >
-      <View style={styles.header}>
-        <Text style={styles.title}>Historical Price Analytics</Text>
+      <View style={[styles.header, { backgroundColor: colors.primaryDark }]}>
+        <Text style={styles.title}>Real Historical Price Analytics</Text>
         <Text style={styles.sub}>
-          {market.name} · Permanent archive (never purged after 50 days)
+          {marketName} · Permanent database archive (zero fabricated dates)
         </Text>
       </View>
 
       <View style={styles.metricRow}>
         {[
+          { key: 'egg-necc', label: 'NECC Egg' },
           { key: 'broiler', label: 'Broiler' },
-          { key: 'egg', label: 'NECC Egg' },
-          { key: 'doc', label: 'DOC Chicks' },
+          { key: 'spent-hens', label: 'Cull Bird' },
         ].map((item) => (
           <TouchableOpacity
             key={item.key}
-            style={[styles.metricBtn, metric === item.key && styles.metricBtnActive]}
-            onPress={() => setMetric(item.key as any)}
+            style={[
+              styles.metricBtn,
+              { backgroundColor: product === item.key ? colors.primary : colors.surface, borderColor: colors.border },
+            ]}
+            onPress={() => setProduct(item.key as any)}
           >
-            <Text style={[styles.metricText, metric === item.key && styles.metricTextActive]}>
+            <Text style={[styles.metricText, { color: product === item.key ? '#fff' : colors.textSecondary }]}>
               {item.label}
             </Text>
           </TouchableOpacity>
@@ -103,137 +91,112 @@ export default function HistoryScreen() {
         {RANGES.map((r) => (
           <TouchableOpacity
             key={r.days}
-            style={[styles.rangeChip, days === r.days && styles.rangeChipActive]}
+            style={[
+              styles.rangeChip,
+              { backgroundColor: days === r.days ? colors.primaryDark : colors.surface, borderColor: colors.border },
+            ]}
             onPress={() => setDays(r.days)}
           >
-            <Text style={[styles.rangeText, days === r.days && styles.rangeTextActive]}>
+            <Text style={[styles.rangeText, { color: days === r.days ? '#fff' : colors.textSecondary }]}>
               {r.label}
             </Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
 
-      <View style={[styles.chartCard, SHADOW]}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <Text style={styles.chartTitle}>
-            {market.name} · Last {days} days ({unitLabel})
-          </Text>
-          <StatusBadge status="sample" />
-        </View>
-        <HistoryChart
-          labels={sliced.map((p) => p.date)}
-          primary={stats.vals}
-          secondary={metric === 'broiler' ? sliced.map((p) => p.paper) : undefined}
-          primaryLabel={metric === 'broiler' ? 'Billing' : metric === 'egg' ? 'NECC Egg' : 'DOC'}
-          secondaryLabel="Paper"
-        />
+      <View style={[styles.chartCard, SHADOW, { backgroundColor: colors.surface }]}>
+        {loading ? (
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginVertical: 40 }} />
+        ) : series.length >= 2 ? (
+          <>
+            <Text style={[styles.chartTitle, { color: colors.text }]}>
+              {marketName} · {series.length} real day(s) ({series[0].date} → {series[series.length - 1].date})
+            </Text>
+            <HistoryChart
+              labels={series.map((p) => p.date)}
+              primary={series.map((p) => p.value)}
+              primaryLabel={product === 'egg-necc' ? 'NECC ₹/egg' : '₹/kg'}
+            />
+          </>
+        ) : (
+          <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+            <Text style={[styles.chartTitle, { color: colors.text }]}>
+              Historical data unavailable
+            </Text>
+            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+              {series.length === 1
+                ? `Only 1 real observation collected so far (${series[0].date}: ₹${series[0].value}). History accumulates automatically every day.`
+                : 'No real historical records have been collected for this market/product yet.'}
+            </Text>
+          </View>
+        )}
       </View>
 
-      {/* KPI Tiles */}
-      <View style={styles.kpiGrid}>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>{metric === 'broiler' ? t('highestBilling') : 'Highest'}</Text>
-          <Text style={[styles.kpiVal, { color: COLORS.up }]}>₹{stats.high}</Text>
+      {series.length > 0 ? (
+        <View style={styles.kpiGrid}>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>{t('highest')}</Text>
+            <Text style={[styles.kpiVal, { color: colors.up }]}>₹{stats.highest ?? '—'}</Text>
+          </View>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>{t('lowest')}</Text>
+            <Text style={[styles.kpiVal, { color: colors.down }]}>₹{stats.lowest ?? '—'}</Text>
+          </View>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>{t('average')}</Text>
+            <Text style={[styles.kpiVal, { color: colors.text }]}>₹{stats.average ?? '—'}</Text>
+          </View>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Volatility</Text>
+            <Text style={[styles.kpiVal, { color: colors.text }]}>{stats.volatility_pct ?? 0}%</Text>
+          </View>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Data Points</Text>
+            <Text style={[styles.kpiVal, { color: colors.text }]}>{stats.count ?? series.length}</Text>
+          </View>
+          <View style={[styles.kpiCard, SHADOW, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>Move</Text>
+            <Text style={[styles.kpiVal, { color: (stats.period_change ?? 0) >= 0 ? colors.up : colors.down }]}>
+              {stats.period_change >= 0 ? `+₹${stats.period_change}` : `-₹${Math.abs(stats.period_change)}`}
+            </Text>
+          </View>
         </View>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>{metric === 'broiler' ? t('lowestBilling') : 'Lowest'}</Text>
-          <Text style={[styles.kpiVal, { color: COLORS.down }]}>₹{stats.low}</Text>
-        </View>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>{t('average')}</Text>
-          <Text style={styles.kpiVal}>₹{stats.avg}</Text>
-        </View>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>7-Day MA</Text>
-          <Text style={styles.kpiVal}>₹{stats.ma7}</Text>
-        </View>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>Volatility</Text>
-          <Text style={styles.kpiVal}>{stats.volPct}%</Text>
-        </View>
-        <View style={[styles.kpiCard, SHADOW]}>
-          <Text style={styles.kpiLabel}>Period Move</Text>
-          <Text style={[styles.kpiVal, { color: Number(stats.delta) >= 0 ? COLORS.up : COLORS.down }]}>
-            {Number(stats.delta) >= 0 ? `+₹${stats.delta}` : `-₹${Math.abs(Number(stats.delta))}`}
-          </Text>
-        </View>
-      </View>
+      ) : null}
 
       <TouchableOpacity
-        style={[styles.aiBanner, SHADOW]}
+        style={[styles.aiBanner, SHADOW, { backgroundColor: colors.sampleBg }]}
         onPress={() => router.push('/predictions')}
       >
         <View style={{ flex: 1 }}>
-          <Text style={styles.aiTitle}>AI Price Forecasts (Tomorrow, 3D, 7D)</Text>
-          <Text style={styles.aiSub}>
-            Estimated trends with uncertainty bands & anomaly detection
+          <Text style={[styles.aiTitle, { color: colors.sample }]}>AI Price Forecasts (Live ML Model)</Text>
+          <Text style={[styles.aiSub, { color: colors.textSecondary }]}>
+            RandomForest trained on real stored historical prices
           </Text>
         </View>
-        <Text style={styles.aiCta}>Open →</Text>
+        <Text style={[styles.aiCta, { color: colors.sample }]}>Open →</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  header: { backgroundColor: COLORS.primaryDark, padding: 16 },
+  header: { padding: 16 },
   title: { color: '#fff', fontSize: 20, fontWeight: '800' },
   sub: { color: '#bbf7d0', fontSize: 12, marginTop: 2 },
   metricRow: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 12 },
-  metricBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    backgroundColor: '#fff',
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  metricBtnActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  metricText: { fontSize: 13, fontWeight: '700', color: COLORS.textSecondary },
-  metricTextActive: { color: '#fff' },
-  rangeChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: RADIUS.pill,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  rangeChipActive: { backgroundColor: COLORS.primaryDark, borderColor: COLORS.primaryDark },
-  rangeText: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
-  rangeTextActive: { color: '#fff' },
-  chartCard: { backgroundColor: '#fff', marginHorizontal: 14, borderRadius: RADIUS.lg, padding: 14 },
-  chartTitle: { fontSize: 14, fontWeight: '800', color: COLORS.text },
-  kpiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginHorizontal: 14,
-    marginTop: 14,
-  },
-  kpiCard: {
-    width: '31%',
-    backgroundColor: '#fff',
-    borderRadius: RADIUS.md,
-    padding: 12,
-    alignItems: 'center',
-  },
-  kpiLabel: { fontSize: 10, color: COLORS.textMuted, fontWeight: '700', textAlign: 'center' },
-  kpiVal: { fontSize: 17, fontWeight: '900', color: COLORS.text, marginTop: 4 },
-  aiBanner: {
-    marginHorizontal: 14,
-    marginTop: 16,
-    backgroundColor: COLORS.sampleBg,
-    borderRadius: RADIUS.lg,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ddd6fe',
-  },
-  aiTitle: { fontSize: 14, fontWeight: '800', color: COLORS.sample },
-  aiSub: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
-  aiCta: { fontSize: 14, fontWeight: '800', color: COLORS.sample, marginLeft: 8 },
+  metricBtn: { flex: 1, paddingVertical: 10, borderRadius: RADIUS.md, alignItems: 'center', borderWidth: 1 },
+  metricText: { fontSize: 13, fontWeight: '700' },
+  rangeChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: RADIUS.pill, borderWidth: 1 },
+  rangeText: { fontSize: 12, fontWeight: '700' },
+  chartCard: { marginHorizontal: 14, borderRadius: RADIUS.lg, padding: 14 },
+  chartTitle: { fontSize: 13.5, fontWeight: '800', marginBottom: 8 },
+  emptySub: { fontSize: 12, textAlign: 'center', lineHeight: 18, paddingHorizontal: 12 },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginHorizontal: 14, marginTop: 14 },
+  kpiCard: { width: '31%', borderRadius: RADIUS.md, padding: 12, alignItems: 'center' },
+  kpiLabel: { fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  kpiVal: { fontSize: 16, fontWeight: '900', marginTop: 4 },
+  aiBanner: { marginHorizontal: 14, marginTop: 16, borderRadius: RADIUS.lg, padding: 16, flexDirection: 'row', alignItems: 'center' },
+  aiTitle: { fontSize: 14, fontWeight: '800' },
+  aiSub: { fontSize: 12, marginTop: 2 },
+  aiCta: { fontSize: 14, fontWeight: '800', marginLeft: 8 },
 });

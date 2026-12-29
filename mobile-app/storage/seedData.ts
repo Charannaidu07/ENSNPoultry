@@ -4,6 +4,7 @@ export type VerificationStatus =
   | 'pending'
   | 'outdated'
   | 'conflicting'
+  | 'flagged'
   | 'sample';
 
 export type UserRole = 'guest' | 'farmer' | 'trader' | 'admin';

@@ -1,6 +1,9 @@
-from typing import Optional
+from decimal import Decimal
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from ai.predict import forecast_series
@@ -10,6 +13,7 @@ from models import (
     Category,
     Company,
     DailyRate,
+    DeviceToken,
     Market,
     Notification,
     PriceAlert,
@@ -20,8 +24,16 @@ from notifications.alert_engine import evaluate_price_alerts
 from schemas import AlertCreate
 from scrapers.whatsapp_parser import parse_whatsapp_rate_message
 from services.analytics import calculate_fcr_and_mortality, calculate_selling_net_return
+from services.market_resolver import make_slug
 
 router = APIRouter(prefix="/api", tags=["Markets, AI & Alerts"])
+
+
+class DeviceRegisterRequest(BaseModel):
+    expo_push_token: str
+    device_id: Optional[str] = None
+    platform: str = "android"
+    favourite_markets: List[str] = []
 
 
 @router.get("/markets")
@@ -29,6 +41,7 @@ def list_markets(
     priority: Optional[int] = None,
     state: Optional[str] = None,
     search: Optional[str] = None,
+    live_only: bool = False,
     db: Session = Depends(get_db),
 ):
     q = db.query(Market).options(joinedload(Market.state), joinedload(Market.district))
@@ -39,23 +52,40 @@ def list_markets(
     if search:
         q = q.filter(Market.name.ilike(f"%{search}%"))
     rows = q.order_by(Market.priority, Market.name).all()
-    return {
-        "count": len(rows),
-        "markets": [
-            {
-                "id": m.id,
-                "slug": m.slug,
-                "name": m.name,
-                "state": m.state.name,
-                "state_code": m.state.code,
-                "district": m.district.name if m.district else None,
-                "priority": m.priority,
-                "latitude": m.latitude,
-                "longitude": m.longitude,
-            }
-            for m in rows
-        ],
-    }
+
+    # Aggregate real rate counts and latest dates
+    agg = (
+        db.query(
+            DailyRate.market_id,
+            func.count(DailyRate.id),
+            func.max(DailyRate.effective_date),
+        )
+        .group_by(DailyRate.market_id)
+        .all()
+    )
+    agg_map = {mid: (cnt, mx) for mid, cnt, mx in agg}
+
+    markets = []
+    for m in rows:
+        cnt, mx = agg_map.get(m.id, (0, None))
+        if live_only and cnt == 0:
+            continue
+        markets.append({
+            "id": m.id,
+            "slug": m.slug,
+            "name": m.name,
+            "state": m.state.name,
+            "state_code": m.state.code,
+            "district": m.district.name if m.district else None,
+            "priority": m.priority,
+            "latitude": m.latitude,
+            "longitude": m.longitude,
+            "discovered_from": m.discovered_from,
+            "has_live_rates": cnt > 0,
+            "rate_count": cnt,
+            "last_rate_date": mx.isoformat() if mx else None,
+        })
+    return {"count": len(markets), "markets": markets}
 
 
 @router.get("/states")
@@ -116,10 +146,10 @@ def list_companies(db: Session = Depends(get_db)):
 @router.get("/predictions")
 def get_predictions(
     market: str = Query("chittoor"),
-    product: str = Query("broiler-billing"),
+    product: str = Query("egg-necc"),
     db: Session = Depends(get_db),
 ):
-    m = db.query(Market).filter(Market.slug == market.lower()).first()
+    m = db.query(Market).filter(Market.slug == make_slug(market)).first()
     p = db.query(Product).filter(Product.slug == product.lower()).first()
     if not m or not p:
         raise HTTPException(status_code=404, detail="Market or product not found")
@@ -130,19 +160,59 @@ def get_predictions(
         .order_by(DailyRate.effective_date.asc())
         .all()
     )
-    dates = [r.effective_date for r in rows]
-    values = [r.rate_value for r in rows]
+    # Deduplicate by date (prefer official e2necc)
+    by_date = {}
+    for r in rows:
+        dk = r.effective_date
+        if dk not in by_date or "e2necc" in (r.source_url or ""):
+            by_date[dk] = float(r.rate_value)
+    dates = sorted(by_date.keys())
+    values = [by_date[d] for d in dates]
+
+    if len(values) < 17:
+        return {
+            "available": False,
+            "market": m.name,
+            "market_slug": m.slug,
+            "product": p.name,
+            "product_slug": p.slug,
+            "unit": p.unit,
+            "data_points": len(values),
+            "message": "Insufficient real historical observations (need at least 17 days) to train forecast model.",
+            "forecasts": [],
+        }
+
     result = forecast_series(dates, values, horizons=[1, 3, 7])
     return {
+        "available": True,
         "market": m.name,
         "market_slug": m.slug,
         "product": p.name,
         "product_slug": p.slug,
         "unit": p.unit,
-        "current_rate": values[-1] if values else 0.0,
-        "current_date": dates[-1].isoformat() if dates else None,
+        "data_points": len(values),
+        "current_rate": values[-1],
+        "current_date": dates[-1].isoformat(),
         **result,
     }
+
+
+@router.post("/devices/register")
+def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db)):
+    tok = db.query(DeviceToken).filter(DeviceToken.expo_push_token == payload.expo_push_token).first()
+    if tok:
+        tok.favourite_markets = payload.favourite_markets
+        tok.is_active = True
+    else:
+        db.add(DeviceToken(
+            expo_push_token=payload.expo_push_token,
+            device_id=payload.device_id,
+            platform=payload.platform,
+            favourite_markets=payload.favourite_markets,
+            is_active=True,
+        ))
+    db.commit()
+    return {"status": "registered"}
 
 
 @router.get("/alerts")
@@ -162,7 +232,7 @@ def list_alerts(device_id: Optional[str] = None, db: Session = Depends(get_db)):
             "product": p.name if p else "",
             "product_slug": p.slug if p else "",
             "condition": a.condition,
-            "threshold_value": a.threshold_value,
+            "threshold_value": float(a.threshold_value),
             "daily_summary_time": a.daily_summary_time,
             "is_active": a.is_active,
             "last_triggered_at": a.last_triggered_at.isoformat() if a.last_triggered_at else None,
@@ -172,7 +242,7 @@ def list_alerts(device_id: Optional[str] = None, db: Session = Depends(get_db)):
 
 @router.post("/alerts")
 def create_alert(payload: AlertCreate, db: Session = Depends(get_db)):
-    m = db.query(Market).filter(Market.slug == payload.market_slug.lower()).first()
+    m = db.query(Market).filter(Market.slug == make_slug(payload.market_slug)).first()
     p = db.query(Product).filter(Product.slug == payload.product_slug.lower()).first()
     if not m or not p:
         raise HTTPException(status_code=400, detail="Invalid market_slug or product_slug")
@@ -181,7 +251,7 @@ def create_alert(payload: AlertCreate, db: Session = Depends(get_db)):
         market_id=m.id,
         product_id=p.id,
         condition=payload.condition,
-        threshold_value=payload.threshold_value,
+        threshold_value=Decimal(str(payload.threshold_value)),
         daily_summary_time=payload.daily_summary_time,
         device_id=payload.device_id,
         is_active=True,
@@ -215,6 +285,7 @@ def list_notifications(limit: int = 50, db: Session = Depends(get_db)):
                 "title": n.title,
                 "body": n.body,
                 "is_read": n.is_read,
+                "payload": n.payload or {},
                 "created_at": n.created_at.isoformat(),
             }
             for n in rows

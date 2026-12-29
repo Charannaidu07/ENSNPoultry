@@ -1,4 +1,4 @@
-export const COLORS = {
+export const LIGHT_COLORS = {
   primary: '#15803d',
   primaryDark: '#14532d',
   primaryLight: '#dcfce7',
@@ -25,6 +25,36 @@ export const COLORS = {
   conflict: '#be123c',
   conflictBg: '#ffe4e6',
 };
+
+export const DARK_COLORS: typeof LIGHT_COLORS = {
+  primary: '#22c55e',
+  primaryDark: '#052e16',
+  primaryLight: '#14532d',
+  primarySoft: '#0f291c',
+  accent: '#f59e0b',
+  accentLight: '#451a03',
+  bg: '#0b1220',
+  surface: '#111827',
+  surfaceAlt: '#1f2937',
+  border: '#334155',
+  text: '#f8fafc',
+  textSecondary: '#cbd5e1',
+  textMuted: '#94a3b8',
+  up: '#4ade80',
+  upBg: '#14532d',
+  down: '#f87171',
+  downBg: '#450a0a',
+  warn: '#fbbf24',
+  warnBg: '#451a03',
+  info: '#60a5fa',
+  infoBg: '#1e3a8a',
+  sample: '#c084fc',
+  sampleBg: '#3b0764',
+  conflict: '#fb7185',
+  conflictBg: '#4c0519',
+};
+
+export const COLORS = LIGHT_COLORS;
 
 export const RADIUS = {
   sm: 8,

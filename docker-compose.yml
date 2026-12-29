@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ensn_poultry
       POSTGRES_USER: ensn
-      POSTGRES_PASSWORD: ensn_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ensn_strong_password_change_me}
     ports:
       - "5432:5432"
     volumes:
@@ -22,12 +22,39 @@ services:
     build: ./backend
     restart: unless-stopped
     env_file:
-      - .env.example
+      - .env
     environment:
-      DATABASE_URL: postgresql+psycopg2://ensn:ensn_password@db:5432/ensn_poultry
-      ENABLE_SCHEDULER: "true"
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg2://ensn:${POSTGRES_PASSWORD:-ensn_strong_password_change_me}@db:5432/ensn_poultry
+      ALLOW_SEED_DEMO_DATA: "false"
+      ENABLE_SCHEDULER: "false"
+      RUN_INITIAL_COLLECTION_ON_STARTUP: "false"
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Dedicated always-on background collection worker (independent of HTTP web traffic)
+  worker:
+    build: ./backend
+    command: ["python", "worker.py"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg2://ensn:${POSTGRES_PASSWORD:-ensn_strong_password_change_me}@db:5432/ensn_poultry
+      ALLOW_SEED_DEMO_DATA: "false"
+      ENABLE_SCHEDULER: "true"
+      RUN_INITIAL_COLLECTION_ON_STARTUP: "true"
+      BROILER_EGG_INTERVAL_MINUTES: "15"
+      HISTORY_BACKFILL_MONTHS: "3"
     depends_on:
       db:
         condition: service_healthy

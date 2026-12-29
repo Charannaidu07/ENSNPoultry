@@ -2,7 +2,7 @@
   "expo": {
     "name": "ENSN Poultry Market",
     "slug": "ensn-poultry-market",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "ensnpoultry",
@@ -40,7 +40,7 @@
     },
     "extra": {
       "tagline": "India's Poultry Market in Your Pocket.",
-      "apiUrl": "http://10.0.2.2:8000"
+      "apiUrl": "https://ensn-poultry-api.up.railway.app"
     }
   }
 }

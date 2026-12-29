@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -26,7 +27,7 @@ class User(Base):
     phone = Column(String(20), unique=True, index=True, nullable=True)
     email = Column(String(160), unique=True, index=True, nullable=True)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(String(30), default="farmer", nullable=False)  # guest, farmer, trader, admin
+    role = Column(String(30), default="farmer", nullable=False)
     preferred_language = Column(String(10), default="en")
     is_active = Column(Boolean, default=True)
     is_verified_trader = Column(Boolean, default=False)
@@ -40,7 +41,7 @@ class State(Base):
     name = Column(String(100), unique=True, nullable=False)
     code = Column(String(10), unique=True, nullable=False)
     region_type = Column(String(20), default="state")  # state, ut
-    priority = Column(Integer, default=3)  # 1, 2, 3
+    priority = Column(Integer, default=3)
 
     districts = relationship("District", back_populates="state", cascade="all, delete-orphan")
     markets = relationship("Market", back_populates="state")
@@ -66,10 +67,11 @@ class Market(Base):
     name = Column(String(120), nullable=False)
     state_id = Column(Integer, ForeignKey("states.id"), nullable=False, index=True)
     district_id = Column(Integer, ForeignKey("districts.id"), nullable=True, index=True)
-    priority = Column(Integer, default=3, index=True)  # 1=AP/TN core, 2=South India, 3=All India
+    priority = Column(Integer, default=3, index=True)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     is_active = Column(Boolean, default=True)
+    discovered_from = Column(String(120), nullable=True)
 
     state = relationship("State", back_populates="markets")
     district = relationship("District", back_populates="markets")
@@ -95,8 +97,8 @@ class Product(Base):
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=False, index=True)
     slug = Column(String(80), unique=True, index=True, nullable=False)
     name = Column(String(120), nullable=False)
-    rate_type = Column(String(40), nullable=True)  # paper, billing, farm_lifting, wholesale, retail, necc, etc.
-    unit = Column(String(30), nullable=False)  # INR/kg, INR/bird, INR/egg, INR/bag, INR/quintal, INR/tonne
+    rate_type = Column(String(40), nullable=True)
+    unit = Column(String(30), nullable=False)
 
     category = relationship("Category", back_populates="products")
 
@@ -107,7 +109,7 @@ class Company(Base):
     id = Column(Integer, primary_key=True, index=True)
     slug = Column(String(80), unique=True, index=True, nullable=False)
     name = Column(String(150), nullable=False)
-    company_type = Column(String(40), default="integrator")  # integrator, hatchery, feed_mill, local_hatchery
+    company_type = Column(String(40), default="integrator")
     covered_categories = Column(JSON, default=list)
     headquarters = Column(String(120), nullable=True)
     contact_phone = Column(String(40), nullable=True)
@@ -119,13 +121,23 @@ class DataSource(Base):
     __tablename__ = "data_sources"
 
     id = Column(Integer, primary_key=True, index=True)
+    slug = Column(String(60), unique=True, index=True, nullable=False)
     name = Column(String(120), unique=True, nullable=False)
-    source_type = Column(String(40), nullable=False)  # api, scraper, dynamic_web, whatsapp, email, ocr, pdf, excel, trader, admin, demo
+    source_type = Column(String(40), nullable=False)  # html_scraper, official_html, api, whatsapp, email, ocr, trader, admin
     base_url = Column(String(255), nullable=True)
-    reliability_score = Column(Float, default=0.8)  # 0.0 to 1.0
+    access_method = Column(String(120), nullable=True)
+    collection_interval_minutes = Column(Integer, default=15)
+    reliability_score = Column(Numeric(4, 2), default=0.80)
     is_authorised = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    consecutive_failures = Column(Integer, default=0)
+    total_records_collected = Column(Integer, default=0)
+    last_attempt_at = Column(DateTime, nullable=True)
     last_success_at = Column(DateTime, nullable=True)
+    next_run_at = Column(DateTime, nullable=True)
+    last_error = Column(Text, nullable=True)
+    alert_sent_at = Column(DateTime, nullable=True)
+    limitations = Column(Text, nullable=True)
     config = Column(JSON, default=dict)
 
 
@@ -136,28 +148,40 @@ class DailyRate(Base):
     market_id = Column(Integer, ForeignKey("markets.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=True, index=True)
-    source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=True)
+    source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=True, index=True)
 
     effective_date = Column(Date, nullable=False, index=True)
-    rate_value = Column(Float, nullable=False)
-    min_rate = Column(Float, nullable=True)
-    max_rate = Column(Float, nullable=True)
-    previous_rate = Column(Float, nullable=True)
+    # Exact monetary Decimal columns
+    rate_value = Column(Numeric(12, 2), nullable=False)
+    min_rate = Column(Numeric(12, 2), nullable=True)
+    max_rate = Column(Numeric(12, 2), nullable=True)
+    opening_rate = Column(Numeric(12, 2), nullable=True)
+    previous_rate = Column(Numeric(12, 2), nullable=True)
+    source_reported_change = Column(Numeric(12, 2), nullable=True)
+    currency = Column(String(10), default="INR", nullable=False)
     unit = Column(String(30), nullable=False)
     rate_type = Column(String(40), nullable=True)
 
-    bird_weight_kg = Column(Float, nullable=True)
+    bird_weight_kg = Column(Numeric(6, 2), nullable=True)
     min_order_qty = Column(Integer, nullable=True)
-    delivery_charge = Column(Float, nullable=True)
+    delivery_charge = Column(Numeric(10, 2), nullable=True)
     transaction_conditions = Column(String(255), nullable=True)
 
-    verification_status = Column(String(30), default="pending", index=True)  # verified, reported, pending, outdated, conflicting, sample
-    source_label = Column(String(120), default="demo")
-    published_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    verification_status = Column(String(30), default="reported", index=True)  # verified, reported, pending, outdated, conflicting, flagged
+    source_label = Column(String(120), nullable=False)
+    source_url = Column(String(255), nullable=True)
+    source_record_ref = Column(String(160), nullable=True)
+    revision_number = Column(Integer, default=1, nullable=False)
+
+    published_at = Column(DateTime, nullable=True)
+    collected_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    flag_reason = Column(String(255), nullable=True)
+    raw_payload = Column(JSON, default=dict)
 
     __table_args__ = (
         Index("ix_daily_rates_lookup", "market_id", "product_id", "effective_date"),
+        Index("ix_daily_rates_source_date", "source_id", "effective_date"),
     )
 
     market = relationship("Market")
@@ -174,29 +198,47 @@ class RateHistory(Base):
     market_id = Column(Integer, ForeignKey("markets.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=True)
+    source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=True)
+
     effective_date = Column(Date, nullable=False, index=True)
-    rate_value = Column(Float, nullable=False)
-    previous_rate = Column(Float, nullable=True)
+    rate_value = Column(Numeric(12, 2), nullable=False)
+    previous_rate = Column(Numeric(12, 2), nullable=True)
+    unit = Column(String(30), default="INR/kg")
     revision_number = Column(Integer, default=1)
     change_reason = Column(String(255), nullable=True)
     source_label = Column(String(120), nullable=True)
-    verification_status = Column(String(30), default="sample")
-    recorded_at = Column(DateTime, default=datetime.utcnow)
+    source_url = Column(String(255), nullable=True)
+    source_record_ref = Column(String(160), nullable=True)
+    verification_status = Column(String(30), default="reported")
+    published_at = Column(DateTime, nullable=True)
+    recorded_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class JobLock(Base):
+    """Prevents multiple backend instances from running duplicate collection jobs."""
+    __tablename__ = "job_locks"
+
+    job_name = Column(String(80), primary_key=True)
+    owner_id = Column(String(120), nullable=False)
+    locked_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    locked_until = Column(DateTime, nullable=False)
 
 
 class ScraperLog(Base):
     __tablename__ = "scraper_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=True)
+    source_id = Column(Integer, ForeignKey("data_sources.id"), nullable=True, index=True)
     job_name = Column(String(120), nullable=False)
     status = Column(String(30), nullable=False)  # success, partial, failed, skipped
     records_fetched = Column(Integer, default=0)
     records_saved = Column(Integer, default=0)
+    records_updated = Column(Integer, default=0)
+    records_skipped_dup = Column(Integer, default=0)
     records_flagged = Column(Integer, default=0)
     error_message = Column(Text, nullable=True)
     duration_ms = Column(Integer, default=0)
-    started_at = Column(DateTime, default=datetime.utcnow)
+    started_at = Column(DateTime, default=datetime.utcnow, index=True)
     finished_at = Column(DateTime, nullable=True)
 
 
@@ -209,13 +251,13 @@ class RateSubmission(Base):
     product_slug = Column(String(80), nullable=False)
     company_slug = Column(String(80), nullable=True)
     effective_date = Column(Date, default=date.today)
-    rate_value = Column(Float, nullable=False)
+    rate_value = Column(Numeric(12, 2), nullable=False)
     unit = Column(String(30), nullable=False)
     rate_type = Column(String(40), nullable=True)
-    source_channel = Column(String(40), default="app")  # app, whatsapp, email, ocr, pdf, excel, admin
+    source_channel = Column(String(40), default="app")
     raw_message = Column(Text, nullable=True)
     notes = Column(String(255), nullable=True)
-    status = Column(String(30), default="pending")  # pending, approved, rejected, conflicting
+    status = Column(String(30), default="pending")
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -228,16 +270,28 @@ class Prediction(Base):
     market_id = Column(Integer, ForeignKey("markets.id"), nullable=False, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     target_date = Column(Date, nullable=False, index=True)
-    horizon_days = Column(Integer, nullable=False)  # 1, 3, 7
-    predicted_rate = Column(Float, nullable=False)
-    lower_bound = Column(Float, nullable=False)
-    upper_bound = Column(Float, nullable=False)
-    baseline_rate = Column(Float, nullable=True)
+    horizon_days = Column(Integer, nullable=False)
+    predicted_rate = Column(Numeric(12, 2), nullable=False)
+    lower_bound = Column(Numeric(12, 2), nullable=False)
+    upper_bound = Column(Numeric(12, 2), nullable=False)
+    baseline_rate = Column(Numeric(12, 2), nullable=True)
     model_name = Column(String(60), nullable=False)
     confidence_label = Column(String(30), default="estimate")
-    mae_score = Column(Float, nullable=True)
+    mae_score = Column(Numeric(10, 2), nullable=True)
     factors = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DeviceToken(Base):
+    __tablename__ = "device_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    expo_push_token = Column(String(200), unique=True, index=True, nullable=False)
+    device_id = Column(String(120), nullable=True, index=True)
+    platform = Column(String(20), default="android")
+    favourite_markets = Column(JSON, default=list)
+    is_active = Column(Boolean, default=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class Favourite(Base):
@@ -258,9 +312,9 @@ class PriceAlert(Base):
     device_id = Column(String(120), nullable=True, index=True)
     market_id = Column(Integer, ForeignKey("markets.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    condition = Column(String(20), nullable=False)  # above, below, change_pct
-    threshold_value = Column(Float, nullable=False)
-    daily_summary_time = Column(String(10), nullable=True)  # e.g., "07:00"
+    condition = Column(String(20), nullable=False)  # above, below, change_pct, new_rate
+    threshold_value = Column(Numeric(12, 2), nullable=False)
+    daily_summary_time = Column(String(10), nullable=True)
     is_active = Column(Boolean, default=True)
     last_triggered_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -272,12 +326,13 @@ class Notification(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     alert_id = Column(Integer, ForeignKey("price_alerts.id"), nullable=True)
-    category = Column(String(40), default="rate_alert")  # rate_alert, daily_summary, forecast, farm, system
+    category = Column(String(40), default="rate_alert")  # rate_alert, new_rate, revision, source_health, daily_summary
     title = Column(String(160), nullable=False)
     body = Column(Text, nullable=False)
+    dedupe_key = Column(String(180), unique=True, index=True, nullable=True)
     is_read = Column(Boolean, default=False)
     payload = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 
 class Farm(Base):
@@ -288,7 +343,7 @@ class Farm(Base):
     name = Column(String(150), nullable=False)
     location = Column(String(160), nullable=True)
     market_id = Column(Integer, ForeignKey("markets.id"), nullable=True)
-    farm_type = Column(String(40), default="broiler")  # broiler, layer, breeder, country
+    farm_type = Column(String(40), default="broiler")
     shed_count = Column(Integer, default=1)
     capacity_birds = Column(Integer, default=5000)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -306,8 +361,8 @@ class Batch(Base):
     breed_or_company = Column(String(100), nullable=True)
     placement_date = Column(Date, default=date.today)
     chicks_placed = Column(Integer, nullable=False)
-    chick_cost_per_bird = Column(Float, default=0.0)
-    status = Column(String(20), default="active")  # active, closed
+    chick_cost_per_bird = Column(Numeric(10, 2), default=0)
+    status = Column(String(20), default="active")
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -321,7 +376,7 @@ class MortalityRecord(Base):
     batch_id = Column(Integer, ForeignKey("batches.id"), nullable=False, index=True)
     record_date = Column(Date, default=date.today)
     count = Column(Integer, nullable=False)
-    avg_weight_kg = Column(Float, nullable=True)
+    avg_weight_kg = Column(Numeric(6, 2), nullable=True)
     cause = Column(String(160), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -332,11 +387,11 @@ class FeedRecord(Base):
     id = Column(Integer, primary_key=True, index=True)
     batch_id = Column(Integer, ForeignKey("batches.id"), nullable=False, index=True)
     record_date = Column(Date, default=date.today)
-    feed_type = Column(String(40), nullable=False)  # pre_starter, starter, finisher, layer_mash, breeder_feed
-    action = Column(String(20), default="consumed")  # purchased, consumed
-    bags = Column(Float, default=0.0)
-    quantity_kg = Column(Float, nullable=False)
-    cost_total = Column(Float, default=0.0)
+    feed_type = Column(String(40), nullable=False)
+    action = Column(String(20), default="consumed")
+    bags = Column(Numeric(8, 2), default=0)
+    quantity_kg = Column(Numeric(10, 2), nullable=False)
+    cost_total = Column(Numeric(12, 2), default=0)
     supplier = Column(String(120), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -348,10 +403,10 @@ class Expense(Base):
     farm_id = Column(Integer, ForeignKey("farms.id"), nullable=False, index=True)
     batch_id = Column(Integer, ForeignKey("batches.id"), nullable=True, index=True)
     expense_date = Column(Date, default=date.today)
-    category = Column(String(40), nullable=False)  # electricity, labour, feed, medicine, vaccine, litter, transport, other
+    category = Column(String(40), nullable=False)
     description = Column(String(255), nullable=False)
-    quantity = Column(Float, nullable=True)
-    amount = Column(Float, nullable=False)
+    quantity = Column(Numeric(10, 2), nullable=True)
+    amount = Column(Numeric(12, 2), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -366,12 +421,12 @@ class Sale(Base):
     buyer_name = Column(String(120), nullable=False)
     buyer_phone = Column(String(30), nullable=True)
     bird_count = Column(Integer, default=0)
-    total_weight_kg = Column(Float, default=0.0)
-    rate_per_unit = Column(Float, nullable=False)
+    total_weight_kg = Column(Numeric(10, 2), default=0)
+    rate_per_unit = Column(Numeric(12, 2), nullable=False)
     unit = Column(String(20), default="INR/kg")
-    deductions = Column(Float, default=0.0)
-    total_amount = Column(Float, nullable=False)
-    payment_status = Column(String(20), default="pending")  # pending, partial, paid
+    deductions = Column(Numeric(12, 2), default=0)
+    total_amount = Column(Numeric(12, 2), nullable=False)
+    payment_status = Column(String(20), default="pending")
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -383,10 +438,10 @@ class Invoice(Base):
     sale_id = Column(Integer, ForeignKey("sales.id"), nullable=False, index=True)
     farm_id = Column(Integer, ForeignKey("farms.id"), nullable=False)
     issued_date = Column(Date, default=date.today)
-    subtotal = Column(Float, nullable=False)
-    deductions = Column(Float, default=0.0)
-    net_amount = Column(Float, nullable=False)
-    paid_amount = Column(Float, default=0.0)
+    subtotal = Column(Numeric(12, 2), nullable=False)
+    deductions = Column(Numeric(12, 2), default=0)
+    net_amount = Column(Numeric(12, 2), nullable=False)
+    paid_amount = Column(Numeric(12, 2), default=0)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -403,4 +458,4 @@ class AuditLog(Base):
     old_value = Column(JSON, nullable=True)
     new_value = Column(JSON, nullable=True)
     reason = Column(String(255), nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
