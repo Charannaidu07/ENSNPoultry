@@ -1,13 +1,5 @@
 import React from 'react';
-import {
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 
 import { RADIUS, SHADOW } from '../constants/theme';
 import { useApp } from '../storage/AppContext';
@@ -19,18 +11,14 @@ export default function ProfileScreen() {
     setLanguage,
     darkMode,
     setDarkMode,
+    notifPrefs,
+    setNotifPrefs,
     colors,
-    apiUrl,
     syncStatus,
-    lastSyncedAt,
-    lastError,
+    lastCheckedAt,
+    feedGeneratedAt,
     refreshLiveData,
   } = useApp();
-
-  const handleSync = async () => {
-    await refreshLiveData();
-    Alert.alert('Refresh complete', `Status: ${syncStatus.toUpperCase()}`);
-  };
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 14, paddingBottom: 32 }}>
@@ -45,15 +33,10 @@ export default function ProfileScreen() {
           ].map((x) => (
             <TouchableOpacity
               key={x.k}
-              style={[
-                styles.chip,
-                { borderColor: colors.border, backgroundColor: language === x.k ? colors.primary : colors.surfaceAlt },
-              ]}
+              style={[styles.chip, { borderColor: colors.border, backgroundColor: language === x.k ? colors.primary : colors.surfaceAlt }]}
               onPress={() => setLanguage(x.k as LanguageCode)}
             >
-              <Text style={[styles.chipText, { color: language === x.k ? '#fff' : colors.textSecondary }]}>
-                {x.l}
-              </Text>
+              <Text style={[styles.chipText, { color: language === x.k ? '#fff' : colors.textSecondary }]}>{x.l}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -61,34 +44,50 @@ export default function ProfileScreen() {
 
       <View style={[styles.card, SHADOW, { backgroundColor: colors.surface, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
         <View>
-          <Text style={[styles.title, { color: colors.text }]}>Dark Theme</Text>
-          <Text style={[styles.sub, { color: colors.textMuted }]}>Switch between light and dark mode</Text>
+          <Text style={[styles.title, { color: colors.text }]}>Dark Mode</Text>
+          <Text style={[styles.sub, { color: colors.textMuted }]}>Switch light / dark appearance</Text>
         </View>
         <Switch value={darkMode} onValueChange={setDarkMode} trackColor={{ true: colors.primary }} />
       </View>
 
       <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.title, { color: colors.text }]}>Live Market Data Connection</Text>
+        <Text style={[styles.title, { color: colors.text, marginBottom: 6 }]}>Notification Preferences</Text>
+        {[
+          { k: 'broilerUpdates', l: 'Broiler rate updates & changes' },
+          { k: 'eggUpdates', l: 'NECC egg rate updates' },
+          { k: 'chickUpdates', l: 'Chick rate changes' },
+          { k: 'suddenMoves', l: 'Sudden increases / drops' },
+          { k: 'dailySummary', l: 'Daily favourite-market summary' },
+        ].map((item) => (
+          <View key={item.k} style={styles.prefRow}>
+            <Text style={[styles.prefLabel, { color: colors.textSecondary }]}>{item.l}</Text>
+            <Switch
+              value={(notifPrefs as any)[item.k]}
+              onValueChange={(v) => setNotifPrefs({ ...notifPrefs, [item.k]: v })}
+              trackColor={{ true: colors.primary }}
+            />
+          </View>
+        ))}
+      </View>
+
+      <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
+        <Text style={[styles.title, { color: colors.text }]}>Autonomous Feed Status</Text>
+        <Text style={[styles.sub, { color: syncStatus === 'live' ? colors.up : colors.warn, fontWeight: '700' }]}>
+          {syncStatus === 'live' ? 'LIVE CONNECTED' : syncStatus === 'cached_offline' ? 'OFFLINE CACHE' : 'WAITING FOR SYNC'}
+        </Text>
         <Text style={[styles.sub, { color: colors.textMuted }]}>
-          Endpoint configured at build time (zero manual setup required):{'\n'}
-          {apiUrl}
+          Last checked: {lastCheckedAt || '—'}{'\n'}
+          Feed generated: {feedGeneratedAt ? feedGeneratedAt.slice(0, 19).replace('T', ' ') : '—'}
         </Text>
-        <Text style={[styles.sub, { color: syncStatus === 'live' ? colors.up : colors.warn, fontWeight: '700', marginTop: 6 }]}>
-          Status: {syncStatus.toUpperCase()}
-          {lastSyncedAt ? ` · Last sync: ${lastSyncedAt}` : ''}
-        </Text>
-        {lastError ? (
-          <Text style={[styles.sub, { color: colors.down, marginTop: 4 }]}>{lastError}</Text>
-        ) : null}
-        <TouchableOpacity style={[styles.syncBtn, { backgroundColor: colors.primaryDark }]} onPress={handleSync}>
-          <Text style={styles.syncText}>Refresh Live Data Now</Text>
+        <TouchableOpacity style={[styles.syncBtn, { backgroundColor: colors.primaryDark }]} onPress={refreshLiveData}>
+          <Text style={styles.syncText}>Refresh Now</Text>
         </TouchableOpacity>
       </View>
 
       <View style={[styles.card, SHADOW, { backgroundColor: colors.surface }]}>
-        <Text style={[styles.title, { color: colors.text }]}>Data Integrity Guarantee</Text>
+        <Text style={[styles.title, { color: colors.text }]}>ENSN Poultry Market v3.0</Text>
         <Text style={[styles.sub, { color: colors.textMuted }]}>
-          ENSN Poultry Market v2.0 never fabricates or substitutes missing market rates. Uncollected categories show "Rate unavailable", and older rates show their original published date.
+          Fully autonomous Indian poultry market intelligence. No login, no admin panel, zero fabricated rates.
         </Text>
       </View>
     </ScrollView>
@@ -102,6 +101,8 @@ const styles = StyleSheet.create({
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.pill, borderWidth: 1 },
   chipText: { fontSize: 12, fontWeight: '700' },
+  prefRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 },
+  prefLabel: { fontSize: 13, fontWeight: '600', flex: 1 },
   syncBtn: { borderRadius: RADIUS.md, paddingVertical: 11, alignItems: 'center', marginTop: 12 },
   syncText: { color: '#fff', fontWeight: '800', fontSize: 13 },
 });

@@ -3,6 +3,7 @@
 NEVER assigns one city's rate to another city. Every distinct market published
 by a real data source gets its own Market record.
 """
+import hashlib
 import re
 from typing import Dict
 from sqlalchemy.orm import Session
@@ -53,6 +54,10 @@ def make_slug(name: str) -> str:
     if low in SLUG_ALIASES:
         return SLUG_ALIASES[low]
     s = re.sub(r"[^a-z0-9]+", "-", low).strip("-")
+    # Preserve distinct non-ASCII market/plant names (e.g., Hindi Soya DOC plants)
+    if any(ord(ch) > 127 for ch in low):
+        h = hashlib.sha1(low.encode("utf-8")).hexdigest()[:8]
+        return f"{s}-{h}" if s else f"mkt-{h}"
     return s or "unknown-market"
 
 

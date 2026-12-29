@@ -1,10 +1,4 @@
-"""Decimal-safe validation & data integrity engine.
-
-Rules:
-- Never treat yesterday's rate as today's verified rate.
-- Flag abnormal day-over-day jumps (>15%) and cross-source conflicts (>8%).
-- Never invent a price when a source fails.
-"""
+"""Fully automated price validation & confidence scoring (zero manual approval)."""
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional, Tuple
@@ -18,42 +12,50 @@ UNIT_BOUNDS = {
     "INR/egg": (Decimal("1.50"), Decimal("100")),
     "INR/bag": (Decimal("400"), Decimal("6000")),
     "INR/quintal": (Decimal("400"), Decimal("15000")),
-    "INR/tonne": (Decimal("500"), Decimal("120000")),
+    "INR/tonne": (Decimal("500"), Decimal("150000")),
     "INR/unit": (Decimal("10"), Decimal("50000")),
 }
 
 
-def validate_rate_candidate(
+def validate_and_score_rate(
     rate_value: float | Decimal,
     unit: str,
     effective_date: date,
-    existing_same_day_rate: Optional[float | Decimal] = None,
+    is_official_source: bool = False,
+    other_source_rate: Optional[float | Decimal] = None,
     previous_day_rate: Optional[float | Decimal] = None,
-    is_authorised_source: bool = False,
-    source_channel: str = "app",
-) -> Tuple[str, Optional[str]]:
-    val = Decimal(str(rate_value))
-    today_ist = datetime.now(IST).date()
+) -> Tuple[str, Decimal, Optional[str], bool]:
+    """Return (confidence_status, confidence_score, flag_reason, should_quarantine)."""
+    try:
+        val = Decimal(str(rate_value))
+    except Exception:
+        return "quarantined", Decimal("0.00"), f"Malformed price value: {rate_value}", True
 
+    today_ist = datetime.now(IST).date()
     low, high = UNIT_BOUNDS.get(unit, (Decimal("0.01"), Decimal("1000000")))
     if val < low or val > high:
-        return "flagged", f"Rate {val} {unit} outside sanity bounds [{low}, {high}]"
-
+        return "quarantined", Decimal("0.00"), f"Price {val} {unit} outside valid bounds [{low}, {high}]", True
     if effective_date > today_ist:
-        return "flagged", f"Effective date {effective_date.isoformat()} is in the future"
+        return "quarantined", Decimal("0.00"), f"Future effective date {effective_date.isoformat()}", True
 
-    # Cross-source conflict check
-    if existing_same_day_rate is not None:
-        ex = Decimal(str(existing_same_day_rate))
-        if ex > 0:
-            pct_diff = abs(val - ex) / ex * Decimal("100")
-            if pct_diff >= Decimal(str(settings.CONFLICT_THRESHOLD_PCT)):
+    # Cross-source comparison
+    if other_source_rate is not None:
+        other = Decimal(str(other_source_rate))
+        if other > 0:
+            diff_pct = abs(val - other) / other * Decimal("100")
+            if diff_pct >= Decimal(str(settings.CONFLICT_THRESHOLD_PCT)):
                 return (
                     "conflicting",
-                    f"Differs by {pct_diff:.1f}% from another source rate ({ex} {unit})",
+                    Decimal("0.55"),
+                    f"Differs by {diff_pct:.1f}% from another source ({other} {unit})",
+                    False,
                 )
+            if diff_pct <= Decimal("2.0"):
+                status = "official" if is_official_source else "corroborated"
+                score = Decimal("0.98") if is_official_source else Decimal("0.94")
+                return status, score, None, False
 
-    # Abnormal day-over-day move check
+    # Abnormal day-over-day jump check
     if previous_day_rate is not None:
         prev = Decimal(str(previous_day_rate))
         if prev > 0:
@@ -61,25 +63,18 @@ def validate_rate_candidate(
             if move_pct >= Decimal(str(settings.ABNORMAL_CHANGE_PCT)):
                 return (
                     "flagged",
-                    f"Abnormal move of {move_pct:.1f}% vs previous published rate ({prev} {unit})",
+                    Decimal("0.60"),
+                    f"Unusual {move_pct:.1f}% move vs prior published rate ({prev} {unit})",
+                    False,
                 )
 
-    if effective_date < today_ist:
-        # Preserve original verification on historical rows, mark as outdated on live view
-        return ("verified" if (is_authorised_source or source_channel == "admin") else "reported"), None
-
-    if source_channel == "admin" or is_authorised_source:
-        return "verified", None
-
-    if source_channel in ("app", "whatsapp", "email", "trader", "html_scraper", "official_html"):
-        return "reported", None
-
-    return "pending", "Awaiting validation"
+    if is_official_source:
+        return "official", Decimal("0.95"), None, False
+    return "reported", Decimal("0.82"), None, False
 
 
 def compute_effective_status(stored_status: str, effective_date: date, collected_at: Optional[datetime]) -> str:
-    """Never label an older date's rate as today's fresh rate."""
-    if stored_status in ("conflicting", "flagged", "pending"):
+    if stored_status in ("conflicting", "flagged"):
         return stored_status
     today_ist = datetime.now(IST).date()
     if effective_date < today_ist:

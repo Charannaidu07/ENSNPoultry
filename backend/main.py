@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 from database import Base, SessionLocal, engine
 import models  # noqa: F401
-from routers import admin, farm, rates, reference
+from routers import farm, rates, reference, system
 from scheduler.jobs import run_startup_backfill_if_needed, scheduler, start_scheduler
 from services.seed_data import seed_reference_catalog
 
@@ -19,14 +19,12 @@ async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        # Static catalog metadata ONLY — zero fake market rates!
         seed_reference_catalog(db)
     finally:
         db.close()
 
     if settings.RUN_INITIAL_COLLECTION_ON_STARTUP:
-        t = threading.Thread(target=run_startup_backfill_if_needed, daemon=True)
-        t.start()
+        threading.Thread(target=run_startup_backfill_if_needed, daemon=True).start()
 
     start_scheduler()
     yield
@@ -37,7 +35,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description=f"{settings.TAGLINE} Live-data-first Indian poultry market intelligence API.",
+    description=f"{settings.TAGLINE} Autonomous real-time Indian poultry market API (zero admin panel, zero sample data).",
     lifespan=lifespan,
 )
 
@@ -50,10 +48,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(system.router)
 app.include_router(rates.router)
 app.include_router(reference.router)
 app.include_router(farm.router)
-app.include_router(admin.router)
 
 
 @app.get("/")
@@ -62,15 +60,9 @@ def root():
         "name": settings.APP_NAME,
         "tagline": settings.TAGLINE,
         "version": settings.APP_VERSION,
-        "environment": settings.ENVIRONMENT,
-        "demo_data_enabled": settings.ALLOW_SEED_DEMO_DATA,
-        "docs": "/docs",
+        "mode": "autonomous_live_data",
         "health": "/health",
-        "overview": "/api/admin/overview",
+        "status": "/api/status",
+        "sources": "/api/sources",
+        "docs": "/docs",
     }
-
-
-@app.get("/health")
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "version": settings.APP_VERSION}

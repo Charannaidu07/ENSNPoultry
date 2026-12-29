@@ -2,7 +2,7 @@
   "expo": {
     "name": "ENSN Poultry Market",
     "slug": "ensn-poultry-market",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "ensnpoultry",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.ensn.poultrymarket",
-      "versionCode": 1,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#15803d"
@@ -40,7 +40,8 @@
     },
     "extra": {
       "tagline": "India's Poultry Market in Your Pocket.",
-      "apiUrl": "https://ensn-poultry-api.up.railway.app"
+      "liveFeedUrl": "https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/latest.json",
+      "historyBaseUrl": "https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/history"
     }
   }
 }

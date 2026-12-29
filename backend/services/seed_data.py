@@ -1,21 +1,7 @@
-"""Idempotent reference catalog seeder for ENSN Poultry Market.
-
-STRICT PRODUCTION GUARANTEE:
-This module ONLY seeds static reference tables (states, districts, priority markets,
-poultry categories/products, proposed companies, and data source definitions).
-It NEVER inserts fabricated, random, or sample market prices!
-"""
+"""Idempotent static metadata seeder (ZERO fake prices, ZERO admin entries)."""
 from sqlalchemy.orm import Session
 
-from models import (
-    Category,
-    Company,
-    DataSource,
-    District,
-    Market,
-    Product,
-    State,
-)
+from models import Category, Company, DataSource, District, Market, Product, State
 
 
 STATES_AND_UTS = [
@@ -84,11 +70,11 @@ MARKETS_SEED = [
     ("hosur", "Hosur", "TN", "Krishnagiri", 1, 12.7409, 77.8253),
     ("namakkal", "Namakkal", "TN", "Namakkal", 1, 11.2189, 78.1674),
     ("palladam", "Palladam", "TN", "Tiruppur", 1, 10.9912, 77.2865),
-    ("salem", "Salem", "TN", "Salem", 1, 11.6643, 78.1460),
     ("coimbatore", "Coimbatore", "TN", "Coimbatore", 1, 11.0168, 76.9558),
+    ("salem", "Salem", "TN", "Salem", 1, 11.6643, 78.1460),
     ("erode", "Erode", "TN", "Erode", 1, 11.3410, 77.7172),
     ("chennai", "Chennai", "TN", "Chennai", 1, 13.0827, 80.2707),
-    # Priority 2 - South India
+    # Priority 2 & 3 hubs
     ("hyderabad", "Hyderabad", "TS", "Hyderabad", 2, 17.3850, 78.4867),
     ("warangal", "Warangal", "TS", "Warangal", 2, 17.9689, 79.5941),
     ("visakhapatnam", "Visakhapatnam", "AP", "Visakhapatnam", 2, 17.6868, 83.2185),
@@ -97,7 +83,6 @@ MARKETS_SEED = [
     ("hospet", "Hospet", "KA", "Vijayanagara", 2, 15.2689, 76.3909),
     ("kochi", "Kochi", "KL", "Ernakulam", 2, 9.9312, 76.2673),
     ("puducherry", "Puducherry", "PY", "Puducherry", 2, 11.9416, 79.8083),
-    # Priority 3 - Key All-India hubs
     ("pune", "Pune", "MH", "Pune", 3, 18.5204, 73.8567),
     ("mumbai", "Mumbai", "MH", "Mumbai", 3, 19.0760, 72.8777),
     ("nashik", "Nashik", "MH", "Nashik", 3, 19.9975, 73.7898),
@@ -109,72 +94,54 @@ MARKETS_SEED = [
 ]
 
 CATEGORIES_AND_PRODUCTS = [
-    ("broilers", "Broilers", "Live broiler paper, billing, farm lifting, wholesale & retail rates", "INR/kg", 1, [
+    ("broilers", "Broilers", "Paper, billing, farm loading, live bird & wholesale broiler rates", "INR/kg", 1, [
         ("broiler-live", "Broiler Live Rate", "live", "INR/kg"),
         ("broiler-paper", "Broiler Paper Rate", "paper", "INR/kg"),
         ("broiler-billing", "Broiler Billing Rate", "billing", "INR/kg"),
-        ("broiler-farm-lifting", "Farm Lifting / Loading Rate", "farm_lifting", "INR/kg"),
+        ("broiler-farm-lifting", "Farm Loading / Lifting Rate", "farm_lifting", "INR/kg"),
         ("broiler-wholesale", "Broiler Wholesale", "wholesale", "INR/kg"),
-        ("broiler-retail", "Broiler Retail", "retail", "INR/kg"),
     ]),
-    ("broiler-chicks", "Broiler Chicks", "Day-old chicks, company-wise and hatchery-wise prices", "INR/bird", 2, [
-        ("doc-broiler", "Day-Old Chicks (DOC)", "doc", "INR/bird"),
+    ("broiler-chicks", "Chicks", "Day-old broiler chicks, layer chicks & hatchery-wise rates", "INR/bird", 2, [
+        ("doc-broiler", "Day-Old Broiler Chicks (DOC)", "doc", "INR/bird"),
         ("doc-company", "Company-Wise Chicks", "company", "INR/bird"),
         ("doc-hatchery", "Hatchery-Wise Chicks", "hatchery", "INR/bird"),
+        ("country-chicks", "Country Chicken Chicks", "country_doc", "INR/bird"),
     ]),
-    ("layers", "Layers", "Layer chicks, commercial layers and spent hens (cull birds)", "INR/kg", 3, [
-        ("layer-chicks", "Layer Chicks", "doc", "INR/bird"),
+    ("layers", "Layers", "Layer chicks, commercial layers, spent hens & cull birds", "INR/kg", 3, [
+        ("layer-chicks", "Layer Chicks", "layer_doc", "INR/bird"),
         ("commercial-layers", "Commercial Layers", "bird", "INR/bird"),
-        ("spent-hens", "Spent Hens (Cull Birds)", "cull", "INR/kg"),
+        ("spent-hens", "Spent Hens / Cull Birds", "cull", "INR/kg"),
     ]),
-    ("parents", "Parents", "Parent chicks, breeder stock and spent parent birds", "INR/bird", 4, [
-        ("parent-chicks", "Parent Chicks", "parent", "INR/bird"),
-        ("breeder-stock", "Breeder Stock", "breeder", "INR/bird"),
-        ("spent-parent-birds", "Spent Parent Birds", "cull", "INR/kg"),
+    ("parents", "Parent Stock", "Parent chicks, breeder birds, spent parent birds & hatching eggs", "INR/bird", 4, [
+        ("parent-chicks", "Parent Stock Chicks", "parent_doc", "INR/bird"),
+        ("breeder-stock", "Breeder Birds", "breeder", "INR/bird"),
+        ("spent-parent-birds", "Spent Parent Birds", "cull_parent", "INR/kg"),
+        ("hatching-broiler", "Broiler Hatching Eggs", "hatching_egg", "INR/egg"),
+        ("hatching-layer", "Layer Hatching Eggs", "hatching_egg", "INR/egg"),
     ]),
-    ("eggs", "Eggs", "NECC, farm-gate, wholesale, retail and brown eggs", "INR/egg", 5, [
+    ("eggs", "Eggs", "NECC, farm-gate, wholesale, retail & brown egg rates", "INR/egg", 5, [
         ("egg-necc", "NECC Egg Rate", "necc", "INR/egg"),
         ("egg-farm-gate", "Farm-Gate Egg", "farm_gate", "INR/egg"),
         ("egg-wholesale", "Wholesale Egg", "wholesale", "INR/egg"),
         ("egg-retail", "Retail Egg", "retail", "INR/egg"),
         ("egg-brown", "Brown Egg", "brown", "INR/egg"),
     ]),
-    ("hatching-eggs", "Hatching Eggs", "Broiler and layer hatching eggs", "INR/egg", 6, [
-        ("hatching-broiler", "Broiler Hatching Eggs", "broiler_he", "INR/egg"),
-        ("hatching-layer", "Layer Hatching Eggs", "layer_he", "INR/egg"),
-    ]),
-    ("country-chicken", "Country Chicken", "Desi chicks, live birds and dressed meat", "INR/kg", 7, [
-        ("country-chicks", "Country Chicks", "doc", "INR/bird"),
-        ("country-live", "Country Live Birds", "live", "INR/kg"),
-        ("country-meat", "Country Chicken Meat", "meat", "INR/kg"),
-    ]),
-    ("feed", "Feed", "Pre-starter, starter, finisher, layer mash and breeder feed (50 kg bag)", "INR/bag", 8, [
+    ("feed", "Feed & Raw Materials", "Commercial feed bags, maize, soya DOC, rice bran & broken rice", "INR/bag", 6, [
         ("feed-pre-starter", "Broiler Pre-Starter (50kg)", "pre_starter", "INR/bag"),
         ("feed-starter", "Broiler Starter (50kg)", "starter", "INR/bag"),
         ("feed-finisher", "Broiler Finisher (50kg)", "finisher", "INR/bag"),
-        ("feed-layer-mash", "Layer Mash (50kg)", "layer_mash", "INR/bag"),
+        ("feed-layer-mash", "Layer Feed (50kg)", "layer_mash", "INR/bag"),
         ("feed-breeder", "Breeder Feed (50kg)", "breeder_feed", "INR/bag"),
-    ]),
-    ("raw-materials", "Raw Materials", "Maize, soya DOC, rice bran, broken rice and poultry oil", "INR/quintal", 9, [
         ("raw-maize", "Maize", "commodity", "INR/quintal"),
         ("raw-soya-doc", "Soya DOC", "commodity", "INR/tonne"),
         ("raw-rice-bran", "Rice Bran (DORB)", "commodity", "INR/quintal"),
         ("raw-broken-rice", "Broken Rice", "commodity", "INR/quintal"),
-        ("raw-oil", "Poultry Grade Oil", "commodity", "INR/kg"),
     ]),
-    ("poultry-equipment", "Poultry Equipment", "Feeders, drinkers and brooders", "INR/unit", 10, [
-        ("eq-feeder", "Hanging Feeder (10kg)", "equipment", "INR/unit"),
-        ("eq-drinker", "Nipple / Bell Drinker", "equipment", "INR/unit"),
-        ("eq-brooder", "Gas / Electric Brooder", "equipment", "INR/unit"),
-    ]),
-    ("poultry-waste", "Poultry Waste", "Poultry litter and manure", "INR/tonne", 11, [
+    ("other-poultry", "Other Poultry", "Country chicken, poultry litter, ducks & quail", "INR/kg", 7, [
+        ("country-live", "Country Chicken (Live)", "live", "INR/kg"),
         ("waste-litter", "Poultry Litter", "waste", "INR/tonne"),
-        ("waste-manure", "Dry Poultry Manure", "waste", "INR/tonne"),
-    ]),
-    ("other-poultry", "Other Poultry", "Quail, ducks and turkey", "INR/kg", 12, [
+        ("other-duck", "Ducks", "live", "INR/kg"),
         ("other-quail", "Japanese Quail", "live", "INR/bird"),
-        ("other-duck", "Live Ducks", "live", "INR/kg"),
-        ("other-turkey", "Live Turkey", "live", "INR/kg"),
     ]),
 ]
 
@@ -199,9 +166,8 @@ DATA_SOURCES_SEED = [
         "access_method": "Public HTTP GET (current month) + POST form (monthly historical archive)",
         "collection_interval_minutes": 15,
         "reliability_score": 0.98,
-        "is_authorised": True,
         "is_active": True,
-        "limitations": "NECC egg rates only (₹/100 eggs converted to INR/egg). Does not publish broiler, chick, or feed rates. robots.txt returned HTTP 500.",
+        "limitations": "Official NECC egg rates only (INR/100 converted to INR/egg). Does not publish broiler, chick, parent, or feed rates.",
     },
     {
         "slug": "eggandchickenrates",
@@ -210,88 +176,58 @@ DATA_SOURCES_SEED = [
         "base_url": "https://eggandchickenrates.in/",
         "access_method": "Public HTTP GET HTML tables (robots.txt allows User-agent: *)",
         "collection_interval_minutes": 15,
-        "reliability_score": 0.85,
-        "is_authorised": True,
+        "reliability_score": 0.86,
         "is_active": True,
-        "limitations": "Publishes live broiler (paper/reference), cull bird (spent hen), and NECC egg rates for ~35 markets. Does not separate billing vs paper, chicks, parents, or feed.",
+        "limitations": "Publishes live broiler, spent hen (cull bird), and NECC egg rates (~35 markets). Does not split paper vs billing or cover chicks/feed.",
     },
     {
         "slug": "poultrybazaar",
         "name": "Poultry Bazaar Daily Rate Sheet",
-        "source_type": "html_scraper",
+        "source_type": "restricted",
         "base_url": "https://www.poultrybazaar.net/daily-rate-sheet/",
-        "access_method": "Dynamic JS / Login-protected table (requires authorised account)",
+        "access_method": "Dynamic JS / login-gated rate sheet",
         "collection_interval_minutes": 30,
         "reliability_score": 0.90,
-        "is_authorised": False,
         "is_active": False,
-        "limitations": "Static HTML returns empty rate table headers; actual rows load dynamically behind login/subscription. Not scraped without authorised credentials.",
+        "limitations": "Static HTML has empty table headers; rows load behind login/subscription. Not scraped without authorised access.",
     },
     {
         "slug": "papaak",
         "name": "Papaak Poultry Rates",
-        "source_type": "api",
+        "source_type": "restricted",
         "base_url": "https://papaak.com/",
-        "access_method": "Paid SMS / Membership portal (login required)",
+        "access_method": "Paid SMS / membership portal",
         "collection_interval_minutes": 30,
         "reliability_score": 0.90,
-        "is_authorised": False,
         "is_active": False,
-        "limitations": "Both papaak.com and papaak.co.in require paid membership login. Not scraped without authorised credentials or feed agreement.",
+        "limitations": "Both papaak.com and papaak.co.in require paid membership login. Not scraped.",
     },
     {
-        "slug": "enam_agmarknet",
-        "name": "e-NAM / Agmarknet (Govt. of India)",
-        "source_type": "api",
-        "base_url": "https://enam.gov.in/dashboard/agmarknet",
-        "access_method": "Dashboard export endpoint (requires commodity/state session parameters)",
+        "slug": "eggora",
+        "name": "Eggora",
+        "source_type": "restricted",
+        "base_url": "https://eggora.com/",
+        "access_method": "Unverified (TLS certificate verification failed)",
+        "collection_interval_minutes": 60,
+        "reliability_score": 0.70,
+        "is_active": False,
+        "limitations": "SSL certificate verification failed during live probe; TLS verification is never disabled in production.",
+    },
+    {
+        "slug": "agmarknet",
+        "name": "Agmarknet 2.0 (Govt. of India)",
+        "source_type": "restricted",
+        "base_url": "https://agmarknet.gov.in/",
+        "access_method": "React SPA (requires official data.gov.in API key)",
         "collection_interval_minutes": 60,
         "reliability_score": 0.95,
-        "is_authorised": False,
         "is_active": False,
-        "limitations": "Covers raw feed ingredients (maize, soyabean) rather than live broilers/eggs. Requires authorised API key (data.gov.in) or verified e-NAM API spec.",
-    },
-    {
-        "slug": "whatsapp_authorised",
-        "name": "Authorised WhatsApp Business Webhook",
-        "source_type": "whatsapp",
-        "base_url": None,
-        "access_method": "WhatsApp Business Cloud API webhook (authorised supplier opt-in)",
-        "collection_interval_minutes": 15,
-        "reliability_score": 0.88,
-        "is_authorised": True,
-        "is_active": True,
-        "limitations": "Does not scrape personal chats or arbitrary groups; suppliers must send rates to the official business number.",
-    },
-    {
-        "slug": "trader_network",
-        "name": "Verified Trader Network",
-        "source_type": "trader",
-        "base_url": None,
-        "access_method": "Authenticated app submission + admin verification",
-        "collection_interval_minutes": 15,
-        "reliability_score": 0.80,
-        "is_authorised": True,
-        "is_active": True,
-        "limitations": "Requires human verification before promoting from 'reported' to 'verified'.",
-    },
-    {
-        "slug": "admin_manual",
-        "name": "Admin Emergency Update",
-        "source_type": "admin",
-        "base_url": None,
-        "access_method": "Authenticated admin endpoint with full audit log",
-        "collection_interval_minutes": 60,
-        "reliability_score": 1.00,
-        "is_authorised": True,
-        "is_active": True,
-        "limitations": "Emergency manual corrections only; logged permanently in audit_logs.",
+        "limitations": "Static HTML is JS-only SPA ('Agmarknet 2.0'). Covers agricultural commodities (maize, soyabean) via authorised API key only.",
     },
 ]
 
 
 def seed_reference_catalog(db: Session) -> None:
-    """Idempotently populate reference tables ONLY — zero fake market rates."""
     state_map = {s.code: s for s in db.query(State).all()}
     for name, code, rtype, prio in STATES_AND_UTS:
         if code not in state_map:
@@ -346,18 +282,17 @@ def seed_reference_catalog(db: Session) -> None:
                 company_type=ctype,
                 covered_categories=cats,
                 headquarters=hq,
-                is_verified_partner=False,
-                notes="Proposed company coverage — not a confirmed data partner.",
+                is_active=True,
+                notes="Public industry directory entry — no live feed integrated yet.",
             ))
 
-    existing_srcs = {s.slug for s in db.query(DataSource).all()}
+    existing_srcs = {s.slug: s for s in db.query(DataSource).all()}
     for sdata in DATA_SOURCES_SEED:
         if sdata["slug"] not in existing_srcs:
             db.add(DataSource(**sdata))
+        else:
+            src = existing_srcs[sdata["slug"]]
+            src.is_active = sdata["is_active"]
+            src.limitations = sdata["limitations"]
 
     db.commit()
-
-
-# Backward-compat alias (never creates fake rates!)
-def seed_database(db: Session, history_days: int = 0) -> None:
-    seed_reference_catalog(db)

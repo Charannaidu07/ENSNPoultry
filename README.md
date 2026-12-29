@@ -1,73 +1,43 @@
-# ENSN Poultry Market
+# ENSN Poultry Market v3.0 — Fully Autonomous Live Indian Poultry App
 
 > **India's Poultry Market in Your Pocket.**
 
-An all-in-one poultry market intelligence platform covering daily broiler paper & billing rates, all 12 poultry categories, Priority 1 AP/TN & All-India markets, automated data ingestion pipelines, historical analytics, AI price forecasting estimates, smart selling assistant, poultry calculators, and optional farm management.
+**NO admin panel · NO manual daily price entry · NO fake or sample prices · NO login required.**
 
-## Repository Structure
+An autonomous, real-time poultry market intelligence platform that automatically collects, validates, corroborates, archives, and delivers **real poultry market prices** from permitted external Indian sources every 15 minutes in `Asia/Kolkata` timezone.
 
+## Autonomous Architecture
 ```
-ENSN-Poultry-Market/
-├── mobile-app/          # React Native (Expo SDK 54 + TypeScript + Expo Router) Android/iOS app
-├── backend/             # FastAPI + SQLAlchemy (PostgreSQL/SQLite) API, scrapers, AI & PDF invoicing
-├── admin-dashboard/     # Web console for verification, scraper logs & emergency manual updates
-├── .github/workflows/   # Automated GitHub Actions Android APK build workflow
-├── docker-compose.yml   # Full stack (PostgreSQL + FastAPI + Nginx Admin)
-└── .env.example
+Every 15 min (GitHub Actions / Docker Worker)
+  ├── NECC Official (e2necc.com)             → Official NECC egg rates + 90-day monthly history
+  ├── Egg & Chicken Rates (eggandchickenrates.in) → Live broilers, spent hens/cull birds & NECC cross-check
+  └── Grow Poultry (growpoultry.in)          → Company-wise broiler chicks & Soya DOC (46%) plants
+            │
+            ▼
+  Validation & Confidence Engine (official / corroborated / reported / conflicting / outdated / quarantined)
+            │
+            ├── Persistent PostgreSQL (Docker Compose / Supabase / VPS)
+            └── Autonomous CDN Feed (`data` branch: latest.json + history/*.json, always-on, zero sleep)
+                        │
+                        ▼
+        ENSN Poultry Market Android App (`com.ensn.poultrymarket` v3.0)
+         • Auto-fetches on launch, foreground, every 5 min, and pull-to-refresh
+         • Automatic failover from FastAPI API → live CDN JSON feed
+         • Offline cache of previously collected REAL rates only
+         • English, Telugu, Tamil & Hindi · Dark & Light Mode
 ```
 
-## Quick Start
+## Consumer Screens (Zero Admin Features)
+Home Dashboard · All Poultry Rates · Broiler Rates · Chick Prices · Egg Prices (NECC) · Layer & Cull Birds · Parent Stock & Hatching Eggs · Feed & Raw Materials · Historical Charts (7D–1Y) · Market Comparisons · Company-Wise Rates · All India Markets & Favourites · Price Alerts · Poultry Calculators (FCR, Mortality, EPEF, Break-Even, Selling Assistant, Egg %) · Optional Farm Management · Source Transparency · Settings (Language, Theme, Notification Prefs).
 
-### 1. Backend API
+## Quick Start (Self-Hosted PostgreSQL + FastAPI + Worker)
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+git clone https://github.com/Charannaidu07/ENSNPoultry.git
+cd ENSNPoultry
+cp .env.example .env
+docker compose up -d --build
 ```
-- Interactive Swagger docs: `http://localhost:8000/docs`
-- Automatically seeds 36 states/UTs, 38 markets (all Priority 1 AP & TN markets included), 12 categories (42 products), 9 companies, 60 days of clearly labelled illustrative history, and an optional sample farm batch.
-- Default database is SQLite (`ensn_poultry.db`) for zero-config startup; set `DATABASE_URL=postgresql+psycopg2://...` in `.env` for PostgreSQL.
-
-### 2. Mobile App
-```bash
-cd mobile-app
-npm install --legacy-peer-deps
-npx expo start
-```
-- Offline-first: works immediately out of the box with clearly labelled illustrative/sample data and zero compulsory login.
-- Supports English, Telugu (తెలుగు), and Tamil (தமிழ்).
-- Connect to your deployed FastAPI backend anytime in **More → Profile & Settings**.
-
-### 3. Admin Dashboard
-Open `admin-dashboard/index.html` in a browser (or run `docker compose up` to serve it at `http://localhost:8080`).
-
-## Building the Android APK
-
-### Option A: Local Gradle Build (JDK + Android SDK)
-```bash
-cd mobile-app
-npx expo prebuild --platform android
-cd android
-./gradlew assembleRelease
-```
-Output APK: `mobile-app/android/app/build/outputs/apk/release/app-release.apk`
-
-### Option B: Expo EAS Cloud Build (no Android Studio required)
-```bash
-cd mobile-app
-npm install -g eas-cli
-eas login
-eas build --platform android --profile preview
-```
-
-### Option C: GitHub Actions (automated cloud APK)
-Push to `main` (or trigger **Build Android APK** from the GitHub Actions tab) to download the compiled APK artifact directly.
-
-## Data Integrity Note
-- Seeded rates are explicitly marked **`sample` / illustrative** and are never disguised as verified live prices.
-- Proposed company entries (Suguna, Venky's, Srinivasa, Sneha, Skylark, IB Group, Godrej Agrovet, etc.) are coverage placeholders, not confirmed partnerships.
-- Official WhatsApp Business API integration requires authorised supplier webhooks and does not scrape personal chats or arbitrary groups.
-- AI price forecasts always display uncertainty ranges and are labelled as statistical estimates, never guaranteed future prices.
+See [DEPLOYMENT.md](DEPLOYMENT.md) and [INTEGRATION_REPORT.md](INTEGRATION_REPORT.md).
 
 ## License
 MIT License — see [LICENSE](LICENSE).

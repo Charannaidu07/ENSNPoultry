@@ -4,79 +4,61 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { COLORS, RADIUS, SHADOW } from '../../constants/theme';
+import { RADIUS, SHADOW } from '../../constants/theme';
 import { useApp } from '../../storage/AppContext';
 
 export default function MoreScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { role, t } = useApp();
+  const { colors, t } = useApp();
 
   const items = [
-    { title: t('allMarkets'), sub: 'Priority 1 AP/TN, South India & 28 States / 8 UTs', icon: 'location', color: COLORS.primary, route: '/markets' },
-    { title: t('companyRates'), sub: 'Suguna, Venky’s, Srinivasa, Sneha, IB Group, Godrej & local', icon: 'business', color: COLORS.info, route: '/comparison' },
-    { title: t('aiForecasts'), sub: 'Tomorrow, 3-day & 7-day estimates with uncertainty bands', icon: 'sparkles', color: COLORS.sample, route: '/predictions' },
-    { title: t('priceAlerts'), sub: 'Target prices, daily summary schedule & notification history', icon: 'notifications', color: COLORS.accent, route: '/alerts' },
-    { title: t('farmManagement'), sub: 'Optional batches, mortality, feed stock, vaccinations, P&L', icon: 'home', color: '#0f766e', route: '/farm' },
-    { title: t('submitRate'), sub: 'Trader rate submission & WhatsApp rate sheet parser', icon: 'logo-whatsapp', color: COLORS.up, route: '/submit-rate' },
-    { title: 'All Calculators', sub: 'Selling assistant, FCR, EPEF, break-even & egg %', icon: 'calculator', color: '#4338ca', route: '/calculators' },
-    { title: t('settings'), sub: `Role: ${role.toUpperCase()} · Language (EN/TE/TA) · Backend API Sync`, icon: 'settings', color: COLORS.textSecondary, route: '/profile' },
+    { title: 'Broiler Paper & Billing', sub: 'Live, paper, billing & loading rates (independent)', icon: 'pricetag', color: colors.primary, route: '/broilers' },
+    { title: 'Chick Prices (DOC)', sub: 'Day-old broiler chicks & company-wise quotes', icon: 'nutrition', color: colors.accent, route: '/chicks' },
+    { title: 'Egg Prices (NECC)', sub: 'Official NECC egg rates & cross-source check', icon: 'ellipse', color: colors.info, route: '/eggs' },
+    { title: 'Layers & Spent Hens', sub: 'Commercial layers & cull bird market rates', icon: 'albums', color: '#0f766e', route: '/layers' },
+    { title: 'Parent Stock & HE', sub: 'Parent chicks, breeder birds & hatching eggs', icon: 'ribbon', color: '#7c3aed', route: '/parents' },
+    { title: 'Feed & Raw Materials', sub: 'Soya DOC (46%), maize, rice bran & feed', icon: 'cube', color: '#b45309', route: '/feed' },
+    { title: 'Market Comparisons', sub: 'Live ranking across Indian poultry hubs', icon: 'podium', color: colors.up, route: '/comparison' },
+    { title: 'Company-Wise Rates', sub: 'Hatchery quotes & poultry company directory', icon: 'business', color: '#0284c7', route: '/companies' },
+    { title: t('allMarkets'), sub: 'Switch markets & manage favourites', icon: 'location', color: colors.primary, route: '/markets' },
+    { title: t('priceAlerts'), sub: 'Target prices & custom notification rules', icon: 'notifications', color: colors.accent, route: '/alerts' },
+    { title: 'Poultry Calculators', sub: 'FCR, mortality, break-even, selling & egg %', icon: 'calculator', color: '#4338ca', route: '/calculators' },
+    { title: t('farmManagement'), sub: 'Optional multi-shed batches, feed & P&L', icon: 'home', color: '#0f766e', route: '/farm' },
+    { title: 'Source Information', sub: 'Live source URLs, schedule & limitations', icon: 'shield-checkmark', color: colors.up, route: '/sources' },
+    { title: t('settings'), sub: 'Language (EN/TE/TA/HI), dark theme & alerts', icon: 'settings', color: colors.textSecondary, route: '/profile' },
   ];
 
   return (
-    <ScrollView style={[styles.container, { paddingTop: insets.top }]} contentContainerStyle={{ paddingBottom: 32 }}>
-      <View style={styles.header}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }} contentContainerStyle={{ paddingBottom: 32 }}>
+      <View style={[styles.header, { backgroundColor: colors.primaryDark }]}>
         <Text style={styles.title}>{t('appName')}</Text>
         <Text style={styles.sub}>{t('tagline')}</Text>
       </View>
-
       <View style={{ padding: 14 }}>
         {items.map((item) => (
-          <TouchableOpacity
-            key={item.route}
-            style={[styles.row, SHADOW]}
-            onPress={() => router.push(item.route as any)}
-          >
+          <TouchableOpacity key={item.route} style={[styles.row, SHADOW, { backgroundColor: colors.surface }]} onPress={() => router.push(item.route as any)}>
             <View style={[styles.iconBox, { backgroundColor: `${item.color}18` }]}>
-              <Ionicons name={item.icon as any} size={22} color={item.color} />
+              <Ionicons name={item.icon as any} size={20} color={item.color} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>{item.title}</Text>
-              <Text style={styles.rowSub}>{item.sub}</Text>
+              <Text style={[styles.rowTitle, { color: colors.text }]}>{item.title}</Text>
+              <Text style={[styles.rowSub, { color: colors.textMuted }]}>{item.sub}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </TouchableOpacity>
         ))}
-
-        <View style={styles.footerCard}>
-          <Text style={styles.footerTitle}>No compulsory login required</Text>
-          <Text style={styles.footerText}>
-            Guest farmers can check daily rates, historical analytics, comparisons, and calculators immediately offline or online.
-          </Text>
-        </View>
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  header: { backgroundColor: COLORS.primaryDark, padding: 16 },
+  header: { padding: 16 },
   title: { color: '#fff', fontSize: 20, fontWeight: '800' },
   sub: { color: '#bbf7d0', fontSize: 12, marginTop: 2 },
-  row: {
-    backgroundColor: '#fff',
-    borderRadius: RADIUS.lg,
-    padding: 14,
-    marginBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  iconBox: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { fontSize: 15, fontWeight: '800', color: COLORS.text },
-  rowSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
-  footerCard: { backgroundColor: COLORS.primarySoft, borderRadius: RADIUS.lg, padding: 14, marginTop: 6, borderWidth: 1, borderColor: '#bbf7d0' },
-  footerTitle: { fontSize: 13, fontWeight: '800', color: COLORS.primaryDark },
-  footerText: { fontSize: 12, color: COLORS.textSecondary, marginTop: 3 },
+  row: { borderRadius: RADIUS.lg, padding: 13, marginBottom: 9, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { fontSize: 14.5, fontWeight: '800' },
+  rowSub: { fontSize: 11.5, marginTop: 2 },
 });

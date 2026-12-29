@@ -1,14 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Linking,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -21,7 +12,7 @@ export default function RatesScreen() {
   const insets = useSafeAreaInsets();
   const { selectedMarket, liveRates, liveMarkets, loading, refreshLiveData, colors, t } = useApp();
   const [activeCat, setActiveCat] = useState<string>('all');
-  const [scope, setScope] = useState<'selected' | 'all_markets'>('selected');
+  const [scope, setScope] = useState<'all_markets' | 'selected'>('all_markets');
   const [query, setQuery] = useState('');
 
   const marketMeta = liveMarkets.find((m) => m.slug === selectedMarket);
@@ -32,12 +23,7 @@ export default function RatesScreen() {
       if (activeCat !== 'all' && r.category_slug !== activeCat) return false;
       if (query.trim()) {
         const q = query.toLowerCase();
-        return (
-          r.market.toLowerCase().includes(q) ||
-          r.state.toLowerCase().includes(q) ||
-          r.product.toLowerCase().includes(q) ||
-          r.source.toLowerCase().includes(q)
-        );
+        return r.market.toLowerCase().includes(q) || r.state.toLowerCase().includes(q) || r.product.toLowerCase().includes(q) || r.source.toLowerCase().includes(q);
       }
       return true;
     });
@@ -46,132 +32,62 @@ export default function RatesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
       <View style={[styles.header, { backgroundColor: colors.primaryDark }]}>
-        <Text style={styles.headerTitle}>Live Market Rates</Text>
-        <Text style={styles.headerSub}>
-          {scope === 'selected' ? marketMeta?.name || selectedMarket.toUpperCase() : 'All India'} · Real collected feeds
-        </Text>
+        <Text style={styles.headerTitle}>All Live Poultry Rates</Text>
         <View style={styles.scopeRow}>
-          <TouchableOpacity
-            style={[styles.scopeBtn, scope === 'selected' && styles.scopeActive]}
-            onPress={() => setScope('selected')}
-          >
-            <Text style={[styles.scopeText, scope === 'selected' && styles.scopeTextActive]}>
-              {marketMeta?.name || 'Selected'}
-            </Text>
+          <TouchableOpacity style={[styles.scopeBtn, scope === 'all_markets' && styles.scopeActive]} onPress={() => setScope('all_markets')}>
+            <Text style={[styles.scopeText, scope === 'all_markets' && styles.scopeTextActive]}>All India ({liveRates.length})</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.scopeBtn, scope === 'all_markets' && styles.scopeActive]}
-            onPress={() => setScope('all_markets')}
-          >
-            <Text style={[styles.scopeText, scope === 'all_markets' && styles.scopeTextActive]}>
-              All Markets ({liveRates.length})
-            </Text>
+          <TouchableOpacity style={[styles.scopeBtn, scope === 'selected' && styles.scopeActive]} onPress={() => setScope('selected')}>
+            <Text style={[styles.scopeText, scope === 'selected' && styles.scopeTextActive]}>{marketMeta?.name || 'Selected'}</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={16} color="#64748b" />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search market, broiler, egg, cull..."
-            placeholderTextColor="#64748b"
-            style={styles.searchInput}
-          />
+          <TextInput value={query} onChangeText={setQuery} placeholder="Search market, egg, broiler, chick, soya..." placeholderTextColor="#64748b" style={styles.searchInput} />
         </View>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={[styles.chipsScroll, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}
-        contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 10 }}
-      >
-        <TouchableOpacity
-          style={[styles.chip, { borderColor: colors.border, backgroundColor: activeCat === 'all' ? colors.primary : colors.surfaceAlt }]}
-          onPress={() => setActiveCat('all')}
-        >
-          <Text style={[styles.chipText, { color: activeCat === 'all' ? '#fff' : colors.textSecondary }]}>
-            All
-          </Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chipsScroll, { backgroundColor: colors.surface, borderBottomColor: colors.border }]} contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 10 }}>
+        <TouchableOpacity style={[styles.chip, { borderColor: colors.border, backgroundColor: activeCat === 'all' ? colors.primary : colors.surfaceAlt }]} onPress={() => setActiveCat('all')}>
+          <Text style={[styles.chipText, { color: activeCat === 'all' ? '#fff' : colors.textSecondary }]}>All</Text>
         </TouchableOpacity>
         {CATEGORIES.map((c) => (
-          <TouchableOpacity
-            key={c.slug}
-            style={[styles.chip, { borderColor: colors.border, backgroundColor: activeCat === c.slug ? colors.primary : colors.surfaceAlt }]}
-            onPress={() => setActiveCat(c.slug)}
-          >
-            <Text style={[styles.chipText, { color: activeCat === c.slug ? '#fff' : colors.textSecondary }]}>
-              {c.name}
-            </Text>
+          <TouchableOpacity key={c.slug} style={[styles.chip, { borderColor: colors.border, backgroundColor: activeCat === c.slug ? colors.primary : colors.surfaceAlt }]} onPress={() => setActiveCat(c.slug)}>
+            <Text style={[styles.chipText, { color: activeCat === c.slug ? '#fff' : colors.textSecondary }]}>{c.name}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
 
-      <ScrollView
-        contentContainerStyle={{ padding: 14, paddingBottom: 28 }}
-        refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={refreshLiveData} colors={[colors.primary]} />
-        }
-      >
-        {filtered.map((r) => (
-          <View key={`${r.id}-${r.source}`} style={[styles.rateCard, SHADOW, { backgroundColor: colors.surface }]}>
+      <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 28 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={refreshLiveData} colors={[colors.primary]} />}>
+        {filtered.map((r, i) => (
+          <View key={`${r.id}-${i}`} style={[styles.rateCard, SHADOW, { backgroundColor: colors.surface }]}>
             <View style={styles.rateTop}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.catLabel, { color: colors.primary }]}>
-                  {r.market}, {r.state} · {r.category}
-                </Text>
+                <Text style={[styles.catLabel, { color: colors.primary }]}>{r.market}, {r.state} · {r.category}</Text>
                 <Text style={[styles.prodName, { color: colors.text }]}>{r.product}</Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[styles.price, { color: colors.text }]}>
-                  ₹{r.unit === 'INR/egg' ? r.rate_value.toFixed(2) : r.rate_value}
-                </Text>
+                <Text style={[styles.price, { color: colors.text }]}>₹{r.unit === 'INR/egg' ? r.rate_value.toFixed(2) : r.rate_value}</Text>
                 <Text style={[styles.unit, { color: colors.textMuted }]}>{r.unit}</Text>
               </View>
             </View>
-
             <View style={styles.metaRow}>
-              <Text
-                style={[
-                  styles.change,
-                  {
-                    color:
-                      r.change && r.change > 0
-                        ? colors.up
-                        : r.change && r.change < 0
-                        ? colors.down
-                        : colors.textMuted,
-                  },
-                ]}
-              >
-                {r.change === null || r.change === undefined
-                  ? 'No prior day comparison'
-                  : r.change > 0
-                  ? `▲ ₹${r.change}`
-                  : r.change < 0
-                  ? `▼ ₹${Math.abs(r.change)}`
-                  : 'No change'}
-                {!r.is_today ? ` · ${t('outdated')} (${r.effective_date})` : ` · ${r.effective_date}`}
+              <Text style={[styles.change, { color: r.change && r.change > 0 ? colors.up : r.change && r.change < 0 ? colors.down : colors.textMuted }]}>
+                {r.change === null || r.change === undefined ? r.effective_date : r.change > 0 ? `▲ ₹${r.change} · ${r.effective_date}` : r.change < 0 ? `▼ ₹${Math.abs(r.change)} · ${r.effective_date}` : `No change · ${r.effective_date}`}
+                {!r.is_today ? ' (Outdated)' : ''}
               </Text>
-              <StatusBadge status={r.verification_status} />
+              <StatusBadge status={r.confidence_status} />
             </View>
-
             <TouchableOpacity onPress={() => r.source_url && Linking.openURL(r.source_url)}>
-              <Text style={[styles.auditText, { color: colors.textMuted }]}>
-                Source: {r.source} · Rev #{r.revision_number}
-                {r.collected_at ? ` · Collected ${r.collected_at.slice(0, 16).replace('T', ' ')}` : ''}
-              </Text>
+              <Text style={[styles.auditText, { color: colors.textMuted }]}>Source: {r.source} · Rev #{r.revision_number}</Text>
             </TouchableOpacity>
           </View>
         ))}
-
         {filtered.length === 0 ? (
           <View style={[styles.emptyCard, SHADOW, { backgroundColor: colors.surface }]}>
             <Ionicons name="information-circle-outline" size={28} color={colors.textMuted} />
             <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('rateUnavailable')}</Text>
-            <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-              No real rate has been published by an authorised open source for this filter yet. We never generate fake or placeholder rates.
-            </Text>
+            <Text style={[styles.emptySub, { color: colors.textMuted }]}>No live rate exists for this filter yet. Zero fabricated prices are displayed.</Text>
           </View>
         ) : null}
       </ScrollView>
@@ -182,7 +98,6 @@ export default function RatesScreen() {
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14 },
   headerTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  headerSub: { color: '#bbf7d0', fontSize: 12, marginTop: 2 },
   scopeRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   scopeBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: RADIUS.pill, backgroundColor: 'rgba(255,255,255,0.16)' },
   scopeActive: { backgroundColor: '#dcfce7' },

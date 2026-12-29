@@ -1,25 +1,71 @@
-name: Scheduled Live Rate Collection (Backup Trigger)
+name: Autonomous Live Rate Collection
 
 on:
   schedule:
-    # Runs every 30 minutes (UTC) as a reliable external trigger if backend secrets are configured
-    - cron: '*/30 * * * *'
+    # Runs autonomously every 15 minutes (24/7, never sleeps)
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: autonomous-rate-collection
+  cancel-in-progress: false
+
 jobs:
-  trigger-sync:
+  collect-and-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Trigger authenticated backend collection
-        env:
-          BACKEND_URL: ${{ secrets.ENSN_BACKEND_URL }}
-          ADMIN_API_KEY: ${{ secrets.ENSN_ADMIN_API_KEY }}
+      - name: Checkout source code
+        uses: actions/checkout@v7.0.1
+        with:
+          path: repo
+
+      - name: Checkout persistent data branch
+        uses: actions/checkout@v7.0.1
+        continue-on-error: true
+        with:
+          ref: data
+          path: data_branch
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install collector dependencies
         run: |
-          if [ -z "$BACKEND_URL" ]; then
-            echo "ENSN_BACKEND_URL secret not configured yet — skipping remote sync trigger."
-            exit 0
+          pip install --no-cache-dir \
+            sqlalchemy pydantic pydantic-settings httpx beautifulsoup4 \
+            apscheduler numpy scikit-learn
+
+      - name: Run autonomous live collection (NECC + Broilers/Cull + Chicks/Soya DOC)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///./data_out/ensn_live.db' }}
+        run: |
+          mkdir -p data_out
+          if [ -f data_branch/ensn_live.db ] && [ -z "${{ secrets.DATABASE_URL }}" ]; then
+            cp data_branch/ensn_live.db data_out/ensn_live.db
           fi
-          curl -sf -X POST "${BACKEND_URL%/}/api/admin/sync" \
-            -H "X-Admin-Key: ${ADMIN_API_KEY}" \
-            -H "Content-Type: application/json" \
-            --max-time 120
+          PYTHONPATH=repo/backend python repo/backend/collect_once.py --export-dir data_out
+
+      - name: Publish updated real-time JSON feed & history to data branch
+        run: |
+          cd data_out
+          if [ ! -d ../data_branch/.git ]; then
+            git init -b data
+          else
+            cp -r ../data_branch/.git ./.git
+            git checkout -B data
+          fi
+          git config user.name "ensn-autonomous-bot"
+          git config user.email "bot@ensnpoultry.local"
+          git add latest.json history/ ensn_live.db 2>/dev/null || git add latest.json history/
+          if git diff --cached --quiet; then
+            echo "No rate changes since last collection."
+          else
+            git commit -m "chore(data): autonomous live rate snapshot $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            git push "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:data --force
+          fi

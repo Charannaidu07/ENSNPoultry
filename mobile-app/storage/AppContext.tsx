@@ -1,17 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Share } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
 
 import { DARK_COLORS, LIGHT_COLORS } from '../constants/theme';
-import {
-  FarmBatch,
-  INITIAL_BATCHES,
-  PriceAlertItem,
-  SubmittedRateItem,
-  UserRole,
-  VerificationStatus,
-} from './seedData';
+import { ConfidenceStatus, FarmBatch, PriceAlertItem } from './seedData';
 import { LanguageCode, TRANSLATIONS } from '../translations';
 
 export interface LiveRate {
@@ -35,14 +27,14 @@ export interface LiveRate {
   change_pct?: number | null;
   currency: string;
   unit: string;
-  verification_status: VerificationStatus;
+  confidence_status: ConfidenceStatus;
+  confidence_score?: number | null;
   flag_reason?: string | null;
   source: string;
   source_url?: string | null;
   revision_number: number;
   published_at?: string | null;
   collected_at?: string | null;
-  updated_at?: string | null;
 }
 
 export interface LiveMarket {
@@ -58,17 +50,43 @@ export interface LiveMarket {
   last_rate_date?: string | null;
 }
 
+export interface LiveSourceInfo {
+  slug: string;
+  name: string;
+  base_url?: string | null;
+  access_method?: string | null;
+  is_active: boolean;
+  collection_interval_minutes: number;
+  total_records_collected: number;
+  consecutive_failures: number;
+  last_success_at?: string | null;
+  limitations?: string | null;
+}
+
+export interface CompanyDirectoryItem {
+  slug: string;
+  name: string;
+  company_type: string;
+  covered_categories: string[];
+  headquarters?: string | null;
+  notes?: string | null;
+}
+
 export interface LiveHistoryPoint {
   date: string;
   value: number;
-  opening_rate?: number | null;
-  paper_rate?: number | null;
-  billing_rate?: number | null;
-  live_rate?: number | null;
   unit: string;
-  verification_status: string;
+  confidence_status: string;
   source: string;
   source_url?: string | null;
+}
+
+interface NotificationPrefs {
+  broilerUpdates: boolean;
+  eggUpdates: boolean;
+  chickUpdates: boolean;
+  dailySummary: boolean;
+  suddenMoves: boolean;
 }
 
 interface AppStateType {
@@ -82,14 +100,18 @@ interface AppStateType {
   darkMode: boolean;
   setDarkMode: (dark: boolean) => void;
   colors: typeof LIGHT_COLORS;
-  role: UserRole;
-  setRole: (role: UserRole) => void;
-  apiUrl: string;
+  notifPrefs: NotificationPrefs;
+  setNotifPrefs: (p: NotificationPrefs) => void;
   liveRates: LiveRate[];
   liveMarkets: LiveMarket[];
+  liveSources: LiveSourceInfo[];
+  companies: CompanyDirectoryItem[];
   loading: boolean;
+  feedGeneratedAt: string | null;
+  totalStoredObservations: number;
+  historyDaysCount: number;
   syncStatus: 'live' | 'cached_offline' | 'unavailable';
-  lastSyncedAt: string | null;
+  lastCheckedAt: string | null;
   lastError: string | null;
   refreshLiveData: () => Promise<void>;
   fetchHistory: (marketSlug: string, productSlug: string, days: number) => Promise<{
@@ -97,7 +119,7 @@ interface AppStateType {
     series: LiveHistoryPoint[];
     analytics: Record<string, any>;
   }>;
-  fetchPredictions: (marketSlug: string, productSlug: string) => Promise<any>;
+  shareRateText: (title: string, body: string) => Promise<void>;
   alerts: PriceAlertItem[];
   addAlert: (alert: Omit<PriceAlertItem, 'id'>) => void;
   removeAlert: (id: string) => void;
@@ -105,83 +127,89 @@ interface AppStateType {
   batches: FarmBatch[];
   addBatch: (batch: Omit<FarmBatch, 'id'>) => void;
   updateBatch: (id: string, patch: Partial<FarmBatch>) => void;
-  submissions: SubmittedRateItem[];
-  addSubmission: (sub: Omit<SubmittedRateItem, 'id' | 'createdAt'>) => void;
 }
 
-const DEFAULT_API_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  (Constants.expoConfig?.extra?.apiUrl as string) ||
-  'https://ensn-poultry-api.up.railway.app';
+// Build-time URLs ONLY — zero manual URL configuration in the app!
+const PRIMARY_API_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/$/, '');
+const LIVE_FEED_URL =
+  process.env.EXPO_PUBLIC_LIVE_FEED_URL ||
+  'https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/latest.json';
+const HISTORY_BASE_URL =
+  process.env.EXPO_PUBLIC_HISTORY_BASE_URL ||
+  'https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/history';
 
-const PREFS_KEY = 'ensn_poultry_prefs_v2';
-const CACHE_RATES_KEY = 'ensn_poultry_real_rates_cache_v2';
-const CACHE_MARKETS_KEY = 'ensn_poultry_real_markets_cache_v2';
-const CACHE_TIME_KEY = 'ensn_poultry_real_sync_time_v2';
+const PREFS_KEY = 'ensn_v3_prefs';
+const CACHE_PAYLOAD_KEY = 'ensn_v3_real_snapshot';
+const CACHE_TIME_KEY = 'ensn_v3_last_checked';
 
 const AppContext = createContext<AppStateType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedMarket, setSelectedMarket] = useState('chittoor');
   const [favourites, setFavourites] = useState<string[]>([
-    'chittoor',
-    'anantapur',
-    'nellore',
-    'vijayawada',
-    'guntur',
-    'chennai',
-    'namakkal',
-    'hyderabad',
+    'chittoor', 'anantapur', 'nellore', 'guntur', 'vijayawada', 'chennai', 'namakkal', 'hyderabad',
   ]);
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [darkMode, setDarkMode] = useState(false);
-  const [role, setRole] = useState<UserRole>('guest');
-  const [apiUrl] = useState(DEFAULT_API_URL.replace(/\/$/, ''));
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>({
+    broilerUpdates: true,
+    eggUpdates: true,
+    chickUpdates: true,
+    dailySummary: true,
+    suddenMoves: true,
+  });
 
   const [liveRates, setLiveRates] = useState<LiveRate[]>([]);
   const [liveMarkets, setLiveMarkets] = useState<LiveMarket[]>([]);
+  const [liveSources, setLiveSources] = useState<LiveSourceInfo[]>([]);
+  const [companies, setCompanies] = useState<CompanyDirectoryItem[]>([]);
+  const [feedGeneratedAt, setFeedGeneratedAt] = useState<string | null>(null);
+  const [totalStoredObservations, setTotalStoredObservations] = useState(0);
+  const [historyDaysCount, setHistoryDaysCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<'live' | 'cached_offline' | 'unavailable'>('unavailable');
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
 
   const [alerts, setAlerts] = useState<PriceAlertItem[]>([]);
-  const [batches, setBatches] = useState<FarmBatch[]>(INITIAL_BATCHES);
-  const [submissions, setSubmissions] = useState<SubmittedRateItem[]>([]);
+  const [batches, setBatches] = useState<FarmBatch[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate saved user prefs + REAL cached rates (never fake fallback prices!)
+  const applySnapshot = (data: any) => {
+    if (Array.isArray(data.rates)) setLiveRates(data.rates);
+    if (Array.isArray(data.markets)) setLiveMarkets(data.markets);
+    if (Array.isArray(data.sources)) setLiveSources(data.sources);
+    if (Array.isArray(data.companies)) setCompanies(data.companies);
+    if (data.generated_at_ist) setFeedGeneratedAt(data.generated_at_ist);
+    if (typeof data.total_stored_observations === 'number') setTotalStoredObservations(data.total_stored_observations);
+    if (typeof data.history_distinct_days === 'number') setHistoryDaysCount(data.history_distinct_days);
+  };
+
   useEffect(() => {
     Promise.all([
       AsyncStorage.getItem(PREFS_KEY),
-      AsyncStorage.getItem(CACHE_RATES_KEY),
-      AsyncStorage.getItem(CACHE_MARKETS_KEY),
+      AsyncStorage.getItem(CACHE_PAYLOAD_KEY),
       AsyncStorage.getItem(CACHE_TIME_KEY),
     ])
-      .then(([prefsRaw, ratesRaw, marketsRaw, syncRaw]) => {
+      .then(([prefsRaw, snapRaw, timeRaw]) => {
         if (prefsRaw) {
           const p = JSON.parse(prefsRaw);
           if (p.selectedMarket) setSelectedMarket(p.selectedMarket);
           if (Array.isArray(p.favourites)) setFavourites(p.favourites);
           if (p.language) setLanguage(p.language);
           if (typeof p.darkMode === 'boolean') setDarkMode(p.darkMode);
-          if (p.role) setRole(p.role);
+          if (p.notifPrefs) setNotifPrefs(p.notifPrefs);
           if (Array.isArray(p.alerts)) setAlerts(p.alerts);
           if (Array.isArray(p.batches)) setBatches(p.batches);
-          if (Array.isArray(p.submissions)) setSubmissions(p.submissions);
         }
-        if (ratesRaw) {
-          const cached = JSON.parse(ratesRaw) as LiveRate[];
-          if (Array.isArray(cached) && cached.length > 0) {
-            setLiveRates(cached);
+        if (snapRaw) {
+          const snap = JSON.parse(snapRaw);
+          applySnapshot(snap);
+          if (Array.isArray(snap.rates) && snap.rates.length > 0) {
             setSyncStatus('cached_offline');
           }
         }
-        if (marketsRaw) {
-          const cm = JSON.parse(marketsRaw) as LiveMarket[];
-          if (Array.isArray(cm) && cm.length > 0) setLiveMarkets(cm);
-        }
-        if (syncRaw) setLastSyncedAt(syncRaw);
+        if (timeRaw) setLastCheckedAt(timeRaw);
       })
       .catch(() => {})
       .finally(() => setHydrated(true));
@@ -191,55 +219,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!hydrated) return;
     AsyncStorage.setItem(
       PREFS_KEY,
-      JSON.stringify({ selectedMarket, favourites, language, darkMode, role, alerts, batches, submissions })
+      JSON.stringify({ selectedMarket, favourites, language, darkMode, notifPrefs, alerts, batches })
     ).catch(() => {});
-  }, [hydrated, selectedMarket, favourites, language, darkMode, role, alerts, batches, submissions]);
+  }, [hydrated, selectedMarket, favourites, language, darkMode, notifPrefs, alerts, batches]);
+
+  const fetchWithTimeout = async (url: string, ms = 12000) => {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: controller.signal, headers: { 'Cache-Control': 'no-cache' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally {
+      clearTimeout(t);
+    }
+  };
 
   const refreshLiveData = useCallback(async () => {
     setLoading(true);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-      const [ratesRes, marketsRes] = await Promise.all([
-        fetch(`${apiUrl}/api/rates/latest`, { signal: controller.signal }),
-        fetch(`${apiUrl}/api/markets`, { signal: controller.signal }),
-      ]);
-      clearTimeout(timer);
-      if (!ratesRes.ok || !marketsRes.ok) {
-        throw new Error(`API HTTP ${ratesRes.status}/${marketsRes.status}`);
+      let snapshot: any = null;
+      // 1. Primary live FastAPI backend (when configured at build time)
+      if (PRIMARY_API_URL) {
+        try {
+          const [rData, mData, sData, cData] = await Promise.all([
+            fetchWithTimeout(`${PRIMARY_API_URL}/api/rates/latest`),
+            fetchWithTimeout(`${PRIMARY_API_URL}/api/markets`),
+            fetchWithTimeout(`${PRIMARY_API_URL}/api/sources`),
+            fetchWithTimeout(`${PRIMARY_API_URL}/api/companies`),
+          ]);
+          snapshot = {
+            generated_at_ist: new Date().toISOString(),
+            rates: rData.rates || [],
+            markets: mData.markets || [],
+            sources: sData.sources || [],
+            companies: cData.companies || [],
+          };
+        } catch {
+          // Automatic seamless failover to autonomous CDN snapshot below
+        }
       }
-      const rData = await ratesRes.json();
-      const mData = await marketsRes.json();
-      const newRates: LiveRate[] = Array.isArray(rData.rates) ? rData.rates : [];
-      const newMarkets: LiveMarket[] = Array.isArray(mData.markets) ? mData.markets : [];
-      const ts = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      // 2. Autonomous 15-min GitHub Actions CDN feed (zero-sleep, 24/7 real data)
+      if (!snapshot) {
+        snapshot = await fetchWithTimeout(`${LIVE_FEED_URL}?t=${Date.now()}`);
+      }
 
-      setLiveRates(newRates);
-      setLiveMarkets(newMarkets);
-      setLastSyncedAt(ts);
+      const checked = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      applySnapshot(snapshot);
+      setLastCheckedAt(checked);
       setLastError(null);
-      setSyncStatus(newRates.length > 0 ? 'live' : 'unavailable');
-
+      setSyncStatus(Array.isArray(snapshot.rates) && snapshot.rates.length > 0 ? 'live' : 'unavailable');
       await Promise.all([
-        AsyncStorage.setItem(CACHE_RATES_KEY, JSON.stringify(newRates)),
-        AsyncStorage.setItem(CACHE_MARKETS_KEY, JSON.stringify(newMarkets)),
-        AsyncStorage.setItem(CACHE_TIME_KEY, ts),
+        AsyncStorage.setItem(CACHE_PAYLOAD_KEY, JSON.stringify(snapshot)),
+        AsyncStorage.setItem(CACHE_TIME_KEY, checked),
       ]);
     } catch (err: any) {
-      setLastError(err?.message || 'Unable to reach live backend');
+      setLastError(err?.message || 'Network unavailable');
       setSyncStatus((prev) => (liveRates.length > 0 || prev === 'live' ? 'cached_offline' : 'unavailable'));
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, liveRates.length]);
+  }, [liveRates.length]);
 
-  // Auto-fetch on startup
   useEffect(() => {
     if (hydrated) refreshLiveData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
-  // Refresh whenever app returns to foreground
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') refreshLiveData();
@@ -247,77 +293,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [refreshLiveData]);
 
-  // Periodic refresh every 5 minutes while open
   useEffect(() => {
-    const id = setInterval(() => {
-      refreshLiveData();
-    }, 5 * 60 * 1000);
+    const id = setInterval(() => refreshLiveData(), 5 * 60 * 1000);
     return () => clearInterval(id);
   }, [refreshLiveData]);
 
-  const fetchHistory = useCallback(
-    async (marketSlug: string, productSlug: string, days: number) => {
-      try {
-        const res = await fetch(
-          `${apiUrl}/api/rates/history?market=${encodeURIComponent(marketSlug)}&product=${encodeURIComponent(productSlug)}&days=${days}`
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const d = await res.json();
-        return {
-          available: Boolean(d.available),
-          series: Array.isArray(d.series) ? d.series : [],
-          analytics: d.analytics || {},
-        };
-      } catch {
-        return { available: false, series: [], analytics: {} };
-      }
-    },
-    [apiUrl]
-  );
-
-  const fetchPredictions = useCallback(
-    async (marketSlug: string, productSlug: string) => {
-      try {
-        const res = await fetch(
-          `${apiUrl}/api/predictions?market=${encodeURIComponent(marketSlug)}&product=${encodeURIComponent(productSlug)}`
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
-      } catch {
-        return {
-          available: false,
-          message: 'Live prediction service unreachable right now. Pull to refresh once online.',
-          forecasts: [],
-        };
-      }
-    },
-    [apiUrl]
-  );
-
-  const toggleFavourite = (slug: string) => {
-    setFavourites((prev) =>
-      prev.includes(slug) ? prev.filter((x) => x !== slug) : [...prev, slug]
-    );
+  const computeStats = (pts: LiveHistoryPoint[]) => {
+    if (!pts.length) return {};
+    const vals = pts.map((p) => p.value);
+    const high = Math.max(...vals);
+    const low = Math.min(...vals);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const varSum = vals.reduce((a, v) => a + (v - avg) * (v - avg), 0) / vals.length;
+    const delta = vals[vals.length - 1] - vals[0];
+    return {
+      count: vals.length,
+      highest: Number(high.toFixed(2)),
+      lowest: Number(low.toFixed(2)),
+      average: Number(avg.toFixed(2)),
+      volatility_pct: avg > 0 ? Number(((Math.sqrt(varSum) / avg) * 100).toFixed(2)) : 0,
+      period_change: Number(delta.toFixed(2)),
+    };
   };
 
+  const fetchHistory = useCallback(async (marketSlug: string, productSlug: string, days: number) => {
+    if (PRIMARY_API_URL) {
+      try {
+        const d = await fetchWithTimeout(
+          `${PRIMARY_API_URL}/api/rates/history?market=${encodeURIComponent(marketSlug)}&product=${encodeURIComponent(productSlug)}&days=${days}`
+        );
+        return { available: Boolean(d.available), series: d.series || [], analytics: d.analytics || {} };
+      } catch {
+        // fallback to autonomous history JSON below
+      }
+    }
+    try {
+      const mData = await fetchWithTimeout(`${HISTORY_BASE_URL}/${encodeURIComponent(marketSlug)}.json?t=${Date.now()}`);
+      const prods = mData.products || {};
+      const pts: LiveHistoryPoint[] =
+        productSlug === 'broiler'
+          ? prods['broiler-live'] || prods['broiler-billing'] || prods['broiler-paper'] || []
+          : prods[productSlug] || [];
+      const sliced = pts.slice(-days);
+      return { available: sliced.length > 0, series: sliced, analytics: computeStats(sliced) };
+    } catch {
+      return { available: false, series: [], analytics: {} };
+    }
+  }, []);
+
+  const shareRateText = async (title: string, body: string) => {
+    try {
+      await Share.share({ title, message: `${body}\n\n— ENSN Poultry Market` });
+    } catch {
+      // cancelled
+    }
+  };
+
+  const toggleFavourite = (slug: string) =>
+    setFavourites((prev) => (prev.includes(slug) ? prev.filter((x) => x !== slug) : [...prev, slug]));
   const t = (key: string) => TRANSLATIONS[language]?.[key] || TRANSLATIONS.en[key] || key;
-
-  const addAlert = (alert: Omit<PriceAlertItem, 'id'>) => {
+  const addAlert = (alert: Omit<PriceAlertItem, 'id'>) =>
     setAlerts((prev) => [{ ...alert, id: `al-${Date.now()}` }, ...prev]);
-    // Best-effort register with backend alert engine
-    fetch(`${apiUrl}/api/alerts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        market_slug: alert.marketSlug,
-        product_slug: alert.productSlug,
-        condition: alert.condition,
-        threshold_value: alert.threshold,
-        daily_summary_time: alert.dailySummaryTime,
-      }),
-    }).catch(() => {});
-  };
-
   const removeAlert = (id: string) => setAlerts((prev) => prev.filter((x) => x.id !== id));
   const toggleAlert = (id: string) =>
     setAlerts((prev) => prev.map((x) => (x.id === id ? { ...x, active: !x.active } : x)));
@@ -325,11 +361,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setBatches((prev) => [{ ...batch, id: `batch-${Date.now()}` }, ...prev]);
   const updateBatch = (id: string, patch: Partial<FarmBatch>) =>
     setBatches((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
-  const addSubmission = (sub: Omit<SubmittedRateItem, 'id' | 'createdAt'>) =>
-    setSubmissions((prev) => [
-      { ...sub, id: `sub-${Date.now()}`, createdAt: new Date().toLocaleString() },
-      ...prev,
-    ]);
 
   return (
     <AppContext.Provider
@@ -344,18 +375,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         darkMode,
         setDarkMode,
         colors: darkMode ? DARK_COLORS : LIGHT_COLORS,
-        role,
-        setRole,
-        apiUrl,
+        notifPrefs,
+        setNotifPrefs,
         liveRates,
         liveMarkets,
+        liveSources,
+        companies,
         loading,
+        feedGeneratedAt,
+        totalStoredObservations,
+        historyDaysCount,
         syncStatus,
-        lastSyncedAt,
+        lastCheckedAt,
         lastError,
         refreshLiveData,
         fetchHistory,
-        fetchPredictions,
+        shareRateText,
         alerts,
         addAlert,
         removeAlert,
@@ -363,8 +398,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         batches,
         addBatch,
         updateBatch,
-        submissions,
-        addSubmission,
       }}
     >
       {children}

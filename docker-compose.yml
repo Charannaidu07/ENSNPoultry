@@ -18,7 +18,7 @@ services:
       timeout: 5s
       retries: 5
 
-  backend:
+  api:
     build: ./backend
     restart: unless-stopped
     env_file:
@@ -26,7 +26,6 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+psycopg2://ensn:${POSTGRES_PASSWORD:-ensn_strong_password_change_me}@db:5432/ensn_poultry
-      ALLOW_SEED_DEMO_DATA: "false"
       ENABLE_SCHEDULER: "false"
       RUN_INITIAL_COLLECTION_ON_STARTUP: "false"
     ports:
@@ -40,7 +39,6 @@ services:
       timeout: 10s
       retries: 3
 
-  # Dedicated always-on background collection worker (independent of HTTP web traffic)
   worker:
     build: ./backend
     command: ["python", "worker.py"]
@@ -50,7 +48,6 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+psycopg2://ensn:${POSTGRES_PASSWORD:-ensn_strong_password_change_me}@db:5432/ensn_poultry
-      ALLOW_SEED_DEMO_DATA: "false"
       ENABLE_SCHEDULER: "true"
       RUN_INITIAL_COLLECTION_ON_STARTUP: "true"
       BROILER_EGG_INTERVAL_MINUTES: "15"
@@ -58,16 +55,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-
-  admin:
-    image: nginx:alpine
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-    volumes:
-      - ./admin-dashboard:/usr/share/nginx/html:ro
-    depends_on:
-      - backend
 
 volumes:
   pgdata:

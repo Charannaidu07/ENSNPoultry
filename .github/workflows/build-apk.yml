@@ -39,7 +39,6 @@ jobs:
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             (yes || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
-          ls -la "$SDK_ROOT"
 
       - name: Install JS dependencies
         run: npm install --legacy-peer-deps
@@ -50,7 +49,9 @@ jobs:
       - name: Build release APK
         working-directory: mobile-app/android
         env:
-          EXPO_PUBLIC_API_URL: ${{ secrets.ENSN_BACKEND_URL || 'https://ensn-poultry-api.up.railway.app' }}
+          EXPO_PUBLIC_API_URL: ${{ secrets.ENSN_BACKEND_URL || '' }}
+          EXPO_PUBLIC_LIVE_FEED_URL: 'https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/latest.json'
+          EXPO_PUBLIC_HISTORY_BASE_URL: 'https://raw.githubusercontent.com/Charannaidu07/ENSNPoultry/data/history'
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
@@ -58,6 +59,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ENSN-Poultry-Market-APK
+          name: ENSN-Poultry-Market-v3-APK
           path: mobile-app/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
